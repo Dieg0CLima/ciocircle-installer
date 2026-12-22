@@ -5,9 +5,9 @@ set -uo pipefail
 # shellcheck source=test/helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 cd "$RAIZ" || exit 1
-mapfile -t ARQS < <(find lib bin test -type f \( -name '*.sh' -o -path 'bin/*' -o -path 'test/stubs/*' \) | sort)
+mapfile -t ARQS < <(find install.sh lib bin test -type f \( -name '*.sh' -o -path 'bin/*' -o -path 'test/stubs/*' \) | sort)
 assert_eq 1 "$([[ ${#ARQS[@]} -ge 15 ]] && echo 1 || echo 0)" "ha scripts suficientes para varrer (${#ARQS[@]})"
-CODIGO=(lib/*.sh bin/*)
+CODIGO=(install.sh lib/*.sh bin/*)
 
 for f in "${ARQS[@]}"; do run bash -n "$f"; assert_rc 0 "bash -n $f"; done
 for f in "${CODIGO[@]}"; do
@@ -28,7 +28,7 @@ assert_eq "" "$(grep -rnE '[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' lib bin 
 HEX="$(grep -rnoE '[0-9a-f]{32,}' lib bin README.md releases tlds-reservados.txt | grep -Ev 'b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31' | tr '\n' ';')"
 assert_eq "" "$HEX" "hex longo so a imagem do cosign por digest"
 # modos no indice/arvore
-for f in bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/*_test.sh; do assert_eq 1 "$([[ -x $f ]] && echo 1 || echo 0)" "$f executavel"; done
+for f in install.sh bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/*_test.sh; do assert_eq 1 "$([[ -x $f ]] && echo 1 || echo 0)" "$f executavel"; done
 for f in lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh; do assert_eq 0 "$([[ -x $f ]] && echo 1 || echo 0)" "$f NAO executavel (biblioteca)"; done
 # tamanho
 for f in test/*_test.sh; do
@@ -46,5 +46,20 @@ assert_rc_diferente_de_zero "entrada invalida recusa"; assert_nao_contem "$RUN_O
 run iso env HUB_HOST="$SENTINELA_SEGREDO" bash -c 'source "$1/lib/input.sh"; input_validar_ambiente' _ "$RAIZ"
 assert_rc_diferente_de_zero "HUB_HOST invalido"; assert_nao_contem "$RUN_OUT" "$SENTINELA_SEGREDO" "HUB_HOST invalido nao e ecoado"
 run iso env SENTINELA_SEGREDO="$SENTINELA_SEGREDO" bash -x -c 'echo ok' ; assert_contem "$RUN_OUT" ok "controle: xtrace externo existe"
+
+# N-3 (3): as variaveis de TESTE nao sao documentadas (README, releases/README e --ajuda); nem pelo nome
+for f in README.md releases/README.md; do
+  assert_eq 0 "$(grep -c -E 'INSTALADOR_TESTE|TRUST_ENTRADA' "$f")" "$f nao documenta as variaveis de teste"
+done
+run bash install.sh ajuda; assert_nao_contem "$RUN_OUT" INSTALADOR_TESTE "ajuda nao cita INSTALADOR_TESTE"; assert_nao_contem "$RUN_OUT" TRUST_ENTRADA "ajuda nao cita TRUST_ENTRADA"
+run bash install.sh --ajuda; assert_nao_contem "$RUN_OUT" INSTALADOR_TESTE "--ajuda nao cita INSTALADOR_TESTE"
+# nada sugere baixar e executar direto (README e ajuda)
+assert_eq 0 "$(grep -c -i -E 'curl|wget|\| *(ba)?sh' README.md)" "README nao sugere curl|sh"
+assert_contem "$(cat README.md)" 'git fetch --tags' "README traz o limite de frescor (git fetch --tags)"
+assert_contem "$(cat README.md)" 'TAG-IGNORADA' "README explica o aviso TAG-IGNORADA"
+assert_contem "$(cat README.md)" 'clone raso' "README diz que clone raso nao vale"
+# a limpeza de DOCKER_* e o --context default estao no codigo do docker run (leitura estatica)
+assert_contem "$(cat lib/verify.sh)" 'docker --context default run' "docker run fixa --context default"
+assert_contem "$(cat lib/verify.sh)" '^DOCKER_[A-Z0-9_]+$' "nomes DOCKER_* validados antes de virarem argumento"
 
 resumo

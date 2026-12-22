@@ -8,6 +8,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/input.sh"
 VERIFY_TAG_RE='^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
 VERIFY_ENSAIO_RE='^v0\.0\.0-ensaio'
 # cosign v2.4.1 por digest (o mesmo dos workflows).
+# Unico principal aceito em allowed_signers (a ancora de verdade e o fingerprint do trust.env; o principal e coerencia).
+PRINCIPAL_ESPERADO=ciocircle-release
 COSIGN_IMAGEM_PADRAO='ghcr.io/sigstore/cosign/cosign@sha256:b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31'
 
 # verify_tag_regex TAG : 0 = release; 1 = fora do padrao; 2 = tag de ensaio (mensagem propria).
@@ -23,12 +25,31 @@ verify_tag_regex() {
 
 # verify_slot_info SLOT : define SLOT_AMBIENTE SLOT_COMPONENTE SLOT_PACOTE SLOT_SHAKEY (tabela unica das anotacoes).
 verify_slot_info() {
+  # shellcheck disable=SC2034  # variaveis lidas pelos chamadores (SLOT_*)
   case ${1-} in
     API_DIGEST) SLOT_AMBIENTE=release SLOT_COMPONENTE=api SLOT_PACOTE=ciocircle-api SLOT_SHAKEY=API_SHA ;;
     WEB_DIGEST) SLOT_AMBIENTE=release SLOT_COMPONENTE=web SLOT_PACOTE=ciocircle-web SLOT_SHAKEY=WEB_SHA ;;
     WEB_HML_DIGEST) SLOT_AMBIENTE=homologacao SLOT_COMPONENTE=web-hml SLOT_PACOTE=ciocircle-web-hml SLOT_SHAKEY=WEB_SHA ;;
     *) erro 'slot desconhecido'; return 1 ;;
   esac
+}
+
+# docker_limpeza_env : DOCKER_LIMPAR = "-u NOME" para TODA variavel DOCKER_* do ambiente (HOST, CONTEXT, CONFIG, TLS_*, CERT_PATH, API_VERSION...).
+# O nome e validado ANTES de virar argumento; nome estranho recusa. O diretorio de credenciais de leitura entra so pelo -v do --docker-config.
+docker_limpeza_env() {
+  local tmp kv nome
+  local -a kvs
+  DOCKER_LIMPAR=()
+  tmp="$(mktemp)" || return 1
+  if ! env -0 >"$tmp"; then rm -f -- "$tmp"; erro 'falha ao ler o ambiente'; return 1; fi
+  mapfile -d '' -t kvs <"$tmp"
+  rm -f -- "$tmp"
+  for kv in "${kvs[@]}"; do
+    nome=${kv%%=*}
+    [[ $nome == DOCKER_* ]] || continue
+    [[ $nome =~ ^DOCKER_[A-Z0-9_]+$ ]] || { erro "variavel DOCKER_* com nome invalido: $(printf '%q' "$nome") (so o nome e citado)"; return 1; }
+    DOCKER_LIMPAR+=(-u "$nome")
+  done
 }
 
 # verify_slot SLOT DIGEST SHA TAG COSIGN_PUB DOCKER_CONFIG NAMESPACE [IMAGEM_COSIGN]
@@ -43,7 +64,8 @@ verify_slot() {
   input_caminho "$pub" COSIGN_PUB || return 1
   input_caminho "$cfg" DOCKER_CONFIG || return 1
   [[ $img =~ @sha256:[0-9a-f]{64}$ ]] || { erro 'imagem do cosign sem digest'; return 1; }
-  docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --tmpfs /tmp \
+  docker_limpeza_env || return 1
+  env "${DOCKER_LIMPAR[@]}" docker --context default run --rm --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --tmpfs /tmp \
     -v "$cfg:/root/.docker:ro" -v "$pub:/cosign.pub:ro" "$img" \
     verify --key /cosign.pub --insecure-ignore-tlog=true \
     -a "ambiente=$SLOT_AMBIENTE" -a "componente=$SLOT_COMPONENTE" -a "tag=$tag" -a "sha=$sha" \
@@ -55,6 +77,8 @@ digests_parse() {
   local f=${1-} linha chave valor primeiro
   declare -gA DIG=()
   [[ -f $f ]] || { erro 'arquivo de digests ausente'; return 1; }
+  # le o MESMO arquivo duas vezes, so para leitura (nenhuma escrita): SC2094 e falso positivo aqui
+  # shellcheck disable=SC2094
   tr -d '\000' <"$f" | cmp -s - "$f" || { erro 'digests com NUL'; return 1; }
   if grep -q $'\r' "$f"; then erro 'digests com CR'; return 1; fi
   primeiro="$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')"
@@ -105,6 +129,11 @@ verify_git_tag() {
   [[ $saida =~ for\ ([A-Za-z0-9._-]+)\ with\ [A-Z0-9-]+\ key\ (SHA256:[A-Za-z0-9+/]{43}) ]] || { erro 'saida do verify-tag sem fingerprint'; return 1; }
   VERIFY_PRINCIPAL=${BASH_REMATCH[1]}
   VERIFY_FP=${BASH_REMATCH[2]}
+  if [[ -z $VERIFY_PRINCIPAL || $VERIFY_PRINCIPAL != "$PRINCIPAL_ESPERADO" ]]; then
+    VERIFY_FP=
+    erro 'principal da assinatura diferente do esperado'
+    return 1
+  fi
 }
 
 # ---- ancora de confianca (fora do repositorio): trust.env guardado ou confirmacao DIGITADA ----
@@ -125,36 +154,41 @@ trust_ler() {
   [[ -n $TRUST_FP && -n $TRUST_PUB_SHA ]]
 }
 
-# trust_abrir_entrada : abre o terminal (ou TRUST_ENTRADA, so para teste) no descritor 9; sem terminal = recusa.
+# trust_abrir_entrada : abre o TERMINAL (leitura no descritor 9, escrita no 8); sem terminal = recusa.
+# O prompt e os avisos da confirmacao vao SEMPRE para o terminal (nunca para o stderr, que o install.sh captura e so mostra no fim).
+# Os ganchos TRUST_ENTRADA/TRUST_SAIDA so existem para teste e so valem com INSTALADOR_TESTE=1.
 trust_abrir_entrada() {
-  local fonte=/dev/tty
-  # TRUST_ENTRADA so vale com INSTALADOR_TESTE=1: em producao o ambiente NUNCA redireciona a confirmacao digitada.
-  if [[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; fi
-  if ! { : <"$fonte"; } 2>/dev/null; then
+  local fonte=/dev/tty saida=/dev/tty
+  if [[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; saida=${TRUST_SAIDA:-/dev/null}; fi
+  if ! { : <"$fonte"; } 2>/dev/null || ! { : >>"$saida"; } 2>/dev/null; then
     erro 'sem terminal para confirmar a ancora de confianca'
     return 1
   fi
-  exec 9<"$fonte"
+  exec 9<"$fonte" 8>>"$saida"
 }
 
-# trust_digitado ROTULO ESPERADO : o operador digita o valor COMPLETO; "sim" ou valor parcial nao passa.
+# trust_dizer TEXTO... : mensagem para o operador, no terminal (descritor 8)
+trust_dizer() { printf '%s\n' "$*" >&8; }
+
+# trust_digitado ROTULO ESPERADO : o operador digita o valor COMPLETO (o valor esperado NUNCA e mostrado); "sim" ou parcial nao passa.
 trust_digitado() {
   local digitado
-  printf 'Digite o valor COMPLETO de %s (vindo do canal do PO): ' "$1" >&2
+  printf 'Digite o valor COMPLETO de %s (vindo do canal do PO): ' "$1" >&8
   IFS= read -r -u 9 digitado || { erro 'confirmacao ausente'; return 1; }
   [[ $digitado == "$2" ]] || { erro "confirmacao de $1 diferente"; return 1; }
 }
 
 # trust_conferir TRUST_ENV FP PUB_SHA : guardado igual = ok; ausente ou diferente = confirmacao digitada do valor novo.
 trust_conferir() {
-  local arquivo=${1-} fp=${2-} pubsha=${3-}
+  local arquivo=${1-} fp=${2-} pubsha=${3-} motivo
   if trust_ler "$arquivo"; then
     [[ $fp == "$TRUST_FP" && $pubsha == "$TRUST_PUB_SHA" ]] && return 0
-    aviso 'a chave de assinatura ou a chave do cosign mudou: exige confirmacao digitada'
+    motivo='a chave de assinatura ou a chave do cosign mudou: exige confirmacao digitada'
   else
-    aviso 'sem trust.env: primeira instalacao exige confirmacao digitada'
+    motivo='sem trust.env: a primeira instalacao exige confirmacao digitada'
   fi
   trust_abrir_entrada || return 1
+  trust_dizer "ATENCAO: $motivo"
   if ! trust_ler "$arquivo" || [[ $fp != "$TRUST_FP" ]]; then trust_digitado 'fingerprint da chave de tags' "$fp" || return 1; fi
   if ! trust_ler "$arquivo" || [[ $pubsha != "$TRUST_PUB_SHA" ]]; then trust_digitado 'sha256 do cosign.pub' "$pubsha" || return 1; fi
   return 0
@@ -255,7 +289,8 @@ revogados_efetivos() {
       REVOGADOS+=("${REVOGADOS_LIDOS[@]}")
       break
     fi
-    aviso "tag $cand nao verifica: ignorada para os revogados"
+    # so imprime o NOME depois de validado pela regex de release (linha fixa que o install.sh repete no fim)
+    if [[ $cand =~ $VERIFY_TAG_RE ]]; then aviso "TAG-IGNORADA $cand"; fi
   done <<<"$tags"
   rm -rf -- "$tmp"
 }

@@ -8,8 +8,10 @@ AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/verify.sh
 source "$AQUI/lib/verify.sh"
 
-repo= verificar=0 trustenv=/etc/ciocircle/trust.env
+repo='' verificar=0 trustenv=/etc/ciocircle/trust.env
 while (( $# > 0 )); do
+  # opcao com valor e o valor ausente: mensagem clara (nao "unbound variable")
+  if [[ $1 == --* && $1 != --verificar ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi
   case $1 in
     --repo) repo=${2-}; shift 2 ;;
     --verificar) verificar=1; shift ;;

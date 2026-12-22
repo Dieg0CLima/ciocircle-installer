@@ -52,7 +52,7 @@ esperado_api="$base_api -a ambiente=release -a componente=api -a tag=v1.0.0"
 esperado_hml="$base_api -a ambiente=homologacao -a componente=web-hml -a tag=v1.0.0"
 assert_eq "$esperado_api -a sha=$SHA_API" "$(linha_instalador API_DIGEST "$D_API" "$SHA_API")" "API: flags do workflow + SO -a sha"
 assert_eq "$esperado_hml -a sha=$SHA_WEB" "$(linha_instalador WEB_HML_DIGEST "$D_HML" "$SHA_WEB")" "web-hml: flags do workflow + SO -a sha"
-for linha in "cv verify \$V -a ambiente=release -a componente=api -a \"tag=\${TAG}\"" ; do assert_contem "$(cat "$RAIZ/test/fixtures/workflow-api-verify.txt")" "$linha" "a fixture da API e a linha do workflow"; done
+assert_contem "$(cat "$RAIZ/test/fixtures/workflow-api-verify.txt")" 'cv verify $V -a ambiente=release -a componente=api -a "tag=${TAG}"' "a fixture da API e a linha do workflow"
 assert_contem "$(cat "$RAIZ/test/fixtures/workflow-web-verify.txt")" 'componente=web-hml -a "tag=${TAG}"' "a fixture do web traz o web-hml"
 
 # CR so no comentario tambem recusa (a regra vale para o arquivo inteiro)

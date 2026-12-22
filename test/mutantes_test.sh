@@ -31,8 +31,8 @@ roda() {
 }
 
 REGEX_OLD="'^v(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\$'"
-V=lib/verify.sh; I=lib/input.sh; VR=bin/verificar-release; UV=bin/ultima-versao
-TV=verify_tag_real_test.sh; TS=verify_slots_test.sh; TI=input_test.sh; TU=ultima_versao_test.sh; TT=trust_guardado_test.sh; TD=digests_parser_test.sh; TH=higiene_test.sh; TP=hosts_paridade_test.sh
+V=lib/verify.sh; I=lib/input.sh; VR=bin/verificar-release; UV=bin/ultima-versao; IN=install.sh
+TV=verify_tag_real_test.sh; TS=verify_slots_test.sh; TI=input_test.sh; TU=ultima_versao_test.sh; TT=trust_guardado_test.sh; TD=digests_parser_test.sh; TH=higiene_test.sh; TP=hosts_paridade_test.sh; TN=install_test.sh
 GIT_VT='saida="$(git -C "$repo" -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$signers" verify-tag "refs/tags/$tag" 2>&1)" ||'
 STUB_VT="saida='for ciocircle-release with ED25519 key SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; true ||"
 
@@ -55,7 +55,7 @@ m16() { mut $V 'VERIFY_FP=${BASH_REMATCH[2]}' 'VERIFY_FP=${BASH_REMATCH[1]}'; }
 m17() { mut $VR 'objeto_da_tag "$repo" "$tag" "releases/$tag.digests" >"$TMP/digests"' 'cat "$repo/releases/$tag.digests" >"$TMP/digests"'; }
 m18() { mut $V 'conteudo="$(objeto_da_tag "${1-}" "${2-}" releases/revogados.txt 2>/dev/null &&' 'conteudo="$(cat "${1-}/releases/revogados.txt" 2>/dev/null &&'; }
 m19() { mut $V 'done <<<"$tags"' 'done <<<""'; }
-m20() { mut $V '  docker run --rm --read-only' '  true --rm --read-only'; }
+m20() { mut $V 'docker --context default run --rm' 'true --context default run --rm'; }
 m21() { mut $V 'verify --key /cosign.pub --insecure-ignore-tlog=true' 'verify --insecure-ignore-tlog=true'; }
 m22() { mut $V ' -a "tag=$tag"' ''; }
 m23() { mut $V '-a "tag=$tag"' '-a "tag=v0.0.1"'; }
@@ -73,10 +73,10 @@ m33() { mut $VR '# --- ETAPA 6' 'docker pull "ghcr.io/$ns/ciocircle-api@${DIG[AP
 m34() { mut $V 'verify --key /cosign.pub --insecure-ignore-tlog=true' 'verify --key /cosign.pub --insecure-ignore-tlog=false'; }
 m35() { mut $V '      *) erro "chave desconhecida em digests: $chave"; return 1 ;;' '      *) : ;;'; }
 m36() { mut $V '    [[ -z ${DIG[$chave]+x} ]] || { erro "chave repetida em digests: $chave"; return 1; }' '    :'; }
-m37() { mut $VR "slots='API_DIGEST,WEB_HML_DIGEST'" "slots='API_DIGEST,WEB_DIGEST'" && mut $VR "*,WEB_DIGEST,*) erro 'o perfil hml nunca verifica o slot WEB_DIGEST'; exit 2 ;; esac" '*) : ;; esac' && mut $VR "[[ \$slots == API_DIGEST,WEB_HML_DIGEST || \$slots == WEB_HML_DIGEST,API_DIGEST ]] || { erro 'o perfil hml exige exatamente os slots API_DIGEST e WEB_HML_DIGEST'; exit 2; }" ':'; }
-m38() { mut $VR "[[ -n \${DIG[WEB_HML_DIGEST]+x} && -n \${DIG[WEB_SHA]+x} ]] || { erro 'WEB_HML_DIGEST e WEB_SHA sao obrigatorios no perfil hml'; exit 1; }" 'if [[ -z ${DIG[WEB_HML_DIGEST]+x} ]]; then slots=API_DIGEST; fi' && mut $VR 'for slot in API_DIGEST WEB_HML_DIGEST; do' 'for slot in API_DIGEST; do' && mut $VR '"WEB_HML_DIGEST=${DIG[WEB_HML_DIGEST]}"' '"WEB_HML_DIGEST=${DIG[WEB_HML_DIGEST]:-}"' && mut $VR '== "${DIG[WEB_HML_DIGEST]}" ]]; then' '== "${DIG[WEB_HML_DIGEST]:-}" ]]; then'; }
+m37() { mut $VR $'hml) esperados=\'API_DIGEST,WEB_HML_DIGEST\' ;;' $'hml) esperados=\'API_DIGEST,WEB_DIGEST\' ;;' && mut $VR $'if [[ $perfil == hml ]]; then case ",$slots," in *,WEB_DIGEST,*) erro \'o perfil hml nunca verifica o slot WEB_DIGEST\'; exit 2 ;; esac; fi' ':' && mut $VR $'[[ $slots == "$esperados" || $slots == "${esperados#*,},${esperados%,*}" ]] ||' '[[ true ]] ||'; }
+m38() { mut $VR $'[[ -n ${DIG[WEB_HML_DIGEST]+x} && -n ${DIG[WEB_SHA]+x} ]] ||' $'if [[ -z ${DIG[WEB_HML_DIGEST]+x} ]]; then slots=API_DIGEST; fi; [[ true ]] ||' && mut $VR $'for slot in API_DIGEST "$webslot"; do' $'for slot in API_DIGEST; do' && mut $VR $'"$webslot=${DIG[$webslot]}"' $'"$webslot=${DIG[$webslot]:-}"' && mut $VR $'== "${DIG[WEB_HML_DIGEST]}" ]]; then erro' $'== "${DIG[WEB_HML_DIGEST]:-}" ]]; then erro'; }
 m39() { mut $VR "if [[ -n \${DIG[WEB_DIGEST]+x} && \${DIG[WEB_DIGEST]} == \"\${DIG[WEB_HML_DIGEST]}\" ]]; then erro 'WEB_HML_DIGEST igual a WEB_DIGEST'; exit 1; fi" ':'; }
-m40() { mut $VR "*,WEB_DIGEST,*) erro 'o perfil hml nunca verifica o slot WEB_DIGEST'; exit 2 ;; esac" '*) : ;; esac' && mut $VR "[[ \$slots == API_DIGEST,WEB_HML_DIGEST || \$slots == WEB_HML_DIGEST,API_DIGEST ]] || { erro 'o perfil hml exige exatamente os slots API_DIGEST e WEB_HML_DIGEST'; exit 2; }" ':'; }
+m40() { mut $VR $'if [[ $perfil == hml ]]; then case ",$slots," in *,WEB_DIGEST,*) erro \'o perfil hml nunca verifica o slot WEB_DIGEST\'; exit 2 ;; esac; fi' ':' && mut $VR $'[[ $slots == "$esperados" || $slots == "${esperados#*,},${esperados%,*}" ]] ||' '[[ true ]] ||'; }
 m41() { mut $VR '[[ ${DIG[$slot]} != "$r" ]] ||' '[[ ${DIG[$slot]} != "$r" || 1 ]] ||'; }
 m42() { mut $V "  if grep -q \$'\\r' \"\$f\"; then erro 'digests com CR'; return 1; fi" '  :' && mut $V '[[ $primeiro != efbbbf ]] || { erro '"'digests com BOM'"'; return 1; }' ':'; }
 m43() { mut $V '[[ $tag =~ $VERIFY_TAG_RE ]] || { erro' '[[ ${tag%%$'"'\\n'"'*} =~ $VERIFY_TAG_RE ]] || { erro'; }
@@ -114,6 +114,52 @@ m70() { mut $V '--security-opt no-new-privileges ' ''; }
 m71() { mut $V '--pids-limit 64 ' ''; }
 m72() { mut $V '[[ -e $tmp || -L $tmp || -e $dir/verificado.env' '[[ -e $dir/verificado.env' && mut $V '( set -C; umask 077; : >"$tmp" )' '( umask 077; printf "" >"$tmp" )'; }
 
+m73() { mut $V 'if [[ -z $VERIFY_PRINCIPAL || $VERIFY_PRINCIPAL != "$PRINCIPAL_ESPERADO" ]]; then' 'if false; then'; }
+m74() { mut $V '$VERIFY_PRINCIPAL != "$PRINCIPAL_ESPERADO" ]]; then' '$VERIFY_PRINCIPAL != "$PRINCIPAL_ESPERADO"* ]]; then'; }
+m75() { mut $V '([A-Za-z0-9._-]+)\ with' '([A-Za-z0-9._-]*)\ with' && mut $V 'if [[ -z $VERIFY_PRINCIPAL || $VERIFY_PRINCIPAL != "$PRINCIPAL_ESPERADO" ]]; then' 'if [[ $VERIFY_PRINCIPAL != "$PRINCIPAL_ESPERADO" && -n $VERIFY_PRINCIPAL ]]; then'; }
+m76() { mut $V '|| { erro '"'saida do verify-tag sem fingerprint'"'; return 1; }' '|| true' && mut $V 'VERIFY_FP=${BASH_REMATCH[2]}' 'VERIFY_FP=$saida' && mut $V 'if [[ -z $VERIFY_PRINCIPAL || $VERIFY_PRINCIPAL != "$PRINCIPAL_ESPERADO" ]]; then' 'if false; then'; }
+m77() { mut $V '[[ $nome == DOCKER_* ]] || continue' '[[ $nome == DOCKER_HOST || $nome == DOCKER_CONTEXT ]] || continue'; }
+m78() { mut $V 'DOCKER_LIMPAR+=(-u "$nome")' ':'; }
+m79() { mut $V 'docker --context default run' 'docker run'; }
+m80() { mut $V '[[ $nome =~ ^DOCKER_[A-Z0-9_]+$ ]] ||' '[[ true ]] ||'; }
+m81() { mut $V '[[ $nome == DOCKER_* ]] || continue' '[[ $nome == DOCKER_* && $nome != DOCKER_CONFIG ]] || continue'; }
+m82() { mut $V 'if [[ $cand =~ $VERIFY_TAG_RE ]]; then aviso "TAG-IGNORADA $cand"; fi' 'aviso "TAG-IGNORADA $cand"'; }
+m83() { mut $IN 'verify_tag_regex "$nome" 2>/dev/null || continue' ':'; }
+m84() { mut $IN 'trap finalizar EXIT' ':' && mut $IN 'exit "$rc"' 'if (( rc == 0 )); then finalizar; fi; exit "$rc"'; }
+m85() { mut $IN '[[ -z ${VISTAS[$nome]+x} ]] || continue' ':'; }
+m86() { mut $IN 'env -u INSTALADOR_TESTE -u TRUST_ENTRADA' 'env -u TRUST_ENTRADA'; }
+m87() { mut $IN 'env -u INSTALADOR_TESTE -u TRUST_ENTRADA' 'env -u INSTALADOR_TESTE'; }
+m88() { mut $IN 'if [[ -n ${INSTALADOR_TESTE+x} ]]; then' 'if false; then'; }
+m89() { mut $IN 'if [[ -n ${INSTALADOR_TESTE+x} ]]; then' 'if [[ -n ${INSTALADOR_TESTE-} ]]; then'; }
+m90() { printf '\nUse TRUST_ENTRADA para testes.\n' >>"$CP/README.md"; }
+m91() { mut $IN 'if [ -z "${BASH_VERSION:-}" ]; then' 'if false; then'; }
+m92() { mut $IN '"$AQUI/bin/verificar-release" "${args[@]}"' 'verificar-release "${args[@]}"'; }
+m93() { mut $VR 'if [[ -e $saida/verificado.env || -L $saida/verificado.env || -e $saida/.verificado.tmp || -L $saida/.verificado.tmp ]]; then' 'if false; then'; }
+m94() { mut $VR $'prod) esperados=\'API_DIGEST,WEB_DIGEST\' ;;' $'prod) esperados=\'API_DIGEST,WEB_HML_DIGEST\' ;;' && mut $VR $'if [[ $perfil == prod ]]; then case ",$slots," in *,WEB_HML_DIGEST,*) erro \'o perfil prod nunca verifica o slot WEB_HML_DIGEST\'; exit 2 ;; esac; fi' ':'; }
+m95() { mut $VR $'if [[ $perfil == prod ]]; then case ",$slots," in *,WEB_HML_DIGEST,*) erro \'o perfil prod nunca verifica o slot WEB_HML_DIGEST\'; exit 2 ;; esac; fi' ':' && mut $VR $'[[ $slots == "$esperados" || $slots == "${esperados#*,},${esperados%,*}" ]] ||' '[[ true ]] ||'; }
+m96() { mut $VR $'[[ $(stat -c \'%a %u\' "$cfg") == "700 $(id -u)" ]] ||' '[[ true ]] ||'; }
+m97() { mut $IN $'case $perfil in hml|prod) ;; *) erro \'perfil invalido (use hml ou prod)\'; exit 2 ;; esac' 'case $perfil in *) ;; esac'; }
+m98() { mut $VR "  *) erro 'perfil invalido (use hml ou prod)'; exit 2 ;;" "  *) esperados='API_DIGEST,WEB_HML_DIGEST' ;;"; }
+m99() { mut $IN 'verify_tag_regex "$tag" || rc=$?' ':'; }
+
+m100() { mut $V $'  printf \'Digite o valor COMPLETO de %s (vindo do canal do PO): \' "$1" >&8' $'  printf \'Digite o valor COMPLETO de %s (vindo do canal do PO): \' "$1" >&2'; }
+m101() { mut $V $'(vindo do canal do PO): \' "$1" >&8' $'(vindo do canal do PO, esperado %s): \' "$1" "$2" >&8'; }
+m102() { mut $V '  trust_dizer "ATENCAO: $motivo"' '  aviso "ATENCAO: $motivo"'; }
+m103() { mut $V '[[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; saida=${TRUST_SAIDA:-/dev/null}' '[[ -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; saida=${TRUST_SAIDA:-/dev/null}'; }
+m104() { mut $IN 'trap finalizar EXIT
+aviso_teste' ':'  && mut $IN '# aviso do arquivo de confianca (so diferente do padrao), ANTES das validacoes e de novo no fim
+aviso_trust' 'aviso_trust' && mut $IN 'case $perfil in hml|prod) ;; *) erro '"'"'perfil invalido (use hml ou prod)'"'"'; exit 2 ;; esac' 'case $perfil in hml|prod) ;; *) erro '"'"'perfil invalido (use hml ou prod)'"'"'; exit 2 ;; esac
+trap finalizar EXIT; aviso_teste'; }
+m106() { mut $IN '  if [[ ${trustenv-} != "$TRUST_PADRAO" ]]; then' '  if false; then'; }
+m107() { mut $IN '  aviso_trust
+  rm -f -- "$ERRF"' '  rm -f -- "$ERRF"'; }
+m108() { mut $IN 'if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
+m109() { mut $VR 'if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
+m110() { mut $UV 'if [[ $1 == --* && $1 != --verificar ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
+m111() { mut $V $'erro "variavel DOCKER_* com nome invalido: $(printf \'%q\' "$nome") (so o nome e citado)"' $'erro "variavel DOCKER_* com nome invalido: $kv"'; }
+m112() { printf "\n  imagem-cosign: use --imagem-cosign x\n" >>"$CP/install.sh"; }
+m113() { mut $IN 'args=(--repo "$repo" --tag "$tag" --perfil "$perfil" --namespace "$ns" --docker-config "$cfg" --saida "$saida" --trust-env "$trustenv")' 'args=(--repo "$repo" --tag "$tag" --perfil "$perfil" --namespace "$ns" --docker-config "$cfg" --saida "$saida" --trust-env "$trustenv" --imagem-cosign "${IMAGEM_COSIGN:-$COSIGN_IMAGEM_PADRAO}")'; }
+
 roda M01 $TV m01; roda M02 $TV m02; roda M03 $TI m03; roda M04 $TI m04; roda M05 $TI m05; roda M06 $TI m06; roda M07 $TI m07
 roda M08 $TU m08; roda M09 $TU m09; roda M10 $TU m10; roda M11 $TT m11; roda M12 $TT m12; roda M13 $TT m13; roda M14 $TV m14
 roda M15 $TV m15; roda M16 $TS m16; roda M17 $TS m17; roda M18 $TS m18; roda M19 $TS m19; roda M20 $TS m20; roda M21 $TS m21
@@ -125,9 +171,12 @@ roda M50 $TT m50; roda M51 $TT m51; roda M52 $TT m52; roda M53 $TH m53; roda M54
 roda M57 $TS m57; roda M58 $TV m58; roda M59 $TS m59; roda M60 $TS m60; roda M61 $TS m61; roda M62 $TV m62; roda M63 $TD m63
 
 roda M64 $TS m64; roda M65 $TS m65; roda M66 $TS m66; roda M67 $TS m67; roda M68 $TS m68; roda M69 $TU m69; roda M70 $TS m70; roda M71 $TS m71; roda M72 $TS m72
+roda M73 $TV m73; roda M74 $TV m74; roda M75 $TV m75; roda M76 $TV m76; roda M77 $TS m77; roda M78 $TS m78; roda M79 $TS m79; roda M80 $TS m80; roda M81 $TS m81; roda M82 $TS m82; roda M83 $TN m83; roda M84 $TN m84; roda M85 $TN m85; roda M86 $TN m86; roda M87 $TN m87; roda M88 $TN m88; roda M89 $TN m89; roda M90 $TH m90; roda M91 $TN m91; roda M92 $TN m92; roda M93 $TS m93; roda M94 $TS m94; roda M95 $TS m95; roda M96 $TS m96; roda M97 $TN m97; roda M98 $TS m98; roda M99 $TN m99
 
-assert_eq 72 "$N" "72 mutantes executados"
-assert_eq 72 "$MORTOS" "72 mortos"
+roda M100 $TV m100; roda M101 $TV m101; roda M102 $TV m102; roda M103 $TV m103; roda M104 $TN m104; roda M106 $TN m106; roda M107 $TN m107; roda M108 $TN m108; roda M109 $TN m109; roda M110 $TN m110; roda M111 $TS m111; roda M112 $TN m112; roda M113 $TN m113
+
+assert_eq 112 "$N" "112 mutantes executados"
+assert_eq 112 "$MORTOS" "112 mortos"
 assert_eq 0 "$VIVOS" "0 sobreviventes"
 assert_eq 0 "$SEM_ALVO" "0 mutantes sem alvo"
 assert_eq "$ANTES" "$(hash_arvore)" "a arvore real ficou intacta (hash antes = depois)"

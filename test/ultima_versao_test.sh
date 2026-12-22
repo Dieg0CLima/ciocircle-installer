@@ -43,4 +43,11 @@ run iso "$RAIZ/bin/ultima-versao" --repo 'rel/../x'; assert_rc 2 "caminho invali
 # erro do git ao listar tags e ERRO (nunca lista vazia calada)
 run bash -c 'source "$1/lib/verify.sh"; tags_de_release "$2"' _ "$RAIZ" "$TMPT/nao-e-repo"; assert_rc_diferente_de_zero "tags_de_release em diretorio sem repositorio falha"
 
+# L-C-SC1: a MAIOR tag assinada com principal diferente tambem falha em ultima-versao --verificar
+printf 'outro namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$CH/k1.pub")" >"$TMPT/sig-outro"
+R7="$TMPT/r7"; repo_novo "$R7"
+faz_tag "$R7" v1.0.0 "$CH/k1" "$TMPT/sig1" "$TMPT/dig" "$TMPT/rev"
+faz_tag "$R7" v1.1.0 "$CH/k1" "$TMPT/sig-outro" "$TMPT/dig" "$TMPT/rev"
+uv "$R7" --verificar; assert_rc_diferente_de_zero "maior tag com principal diferente falha (sem fallback)"
+
 resumo

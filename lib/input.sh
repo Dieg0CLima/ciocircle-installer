@@ -60,6 +60,8 @@ input_arquivo_valor() {
   local f=${1-} primeiro
   INPUT_VALOR=
   [[ -f $f ]] || { input_recusa "${2:-ARQUIVO}"; return 1; }
+  # le o MESMO arquivo duas vezes, so para leitura (nenhuma escrita): SC2094 e falso positivo aqui
+  # shellcheck disable=SC2094
   tr -d '\000' <"$f" | cmp -s - "$f" || { input_recusa "${2:-ARQUIVO}"; return 1; }
   if grep -q $'\r' "$f"; then input_recusa "${2:-ARQUIVO}"; return 1; fi
   primeiro="$(head -c3 "$f" | od -An -tx1 | tr -d ' \n')"

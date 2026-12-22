@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Stub ESTRITO do docker: grava a chamada e FALHA com qualquer coisa imprevista (o instalador so pode fazer "docker run" do cosign).
 printf '%s\n' "$*" >>"${STUB_LOG:?}"
-[[ ${1-} == run ]] || { echo "stub docker: subcomando inesperado: ${1-}" >&2; exit 97; }
+# nenhuma variavel DOCKER_* pode chegar ao docker (o instalador as limpa); grava as que chegarem
+env | grep '^DOCKER_' | cut -d= -f1 >>"${STUB_LOG}.docker-env" || true
+[[ ${1-} == --context && ${2-} == default && ${3-} == run ]] || { echo "stub docker: subcomando inesperado: ${*:1:3}" >&2; exit 97; }
 case " $* " in *" --read-only "*) ;; *) echo 'stub docker: sem --read-only' >&2; exit 98 ;; esac
 case "$*" in *"--cap-drop ALL"*) ;; *) echo 'stub docker: sem --cap-drop ALL' >&2; exit 98 ;; esac
 case "$*" in *"--security-opt no-new-privileges"*) ;; *) echo 'stub docker: sem no-new-privileges' >&2; exit 98 ;; esac

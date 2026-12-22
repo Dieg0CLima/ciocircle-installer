@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifica uma release do instalador (fatia C). NAO cria credencial, NAO usa o docker alem do cosign, NAO le a rede.
-# Uso: verificar-release --repo DIR --tag vN.N.N --perfil hml --namespace NS --docker-config DIR --saida DIR
+# Uso: verificar-release --repo DIR --tag vN.N.N --perfil hml|prod --namespace NS --docker-config DIR --saida DIR
 #                        [--slots A,B] [--trust-env ARQ] [--gravar-trust] [--imagem-cosign REF]
 set -euo pipefail
 umask 077
@@ -10,8 +10,10 @@ AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/verify.sh
 source "$AQUI/lib/verify.sh"
 
-repo= tag= perfil= ns= cfg= saida= slots='API_DIGEST,WEB_HML_DIGEST' trustenv=/etc/ciocircle/trust.env gravar=0 imagem=$COSIGN_IMAGEM_PADRAO
+repo='' tag='' perfil='' ns='' cfg='' saida='' slots='' trustenv=/etc/ciocircle/trust.env gravar=0 imagem=$COSIGN_IMAGEM_PADRAO
 while (( $# > 0 )); do
+  # opcao com valor e o valor ausente: mensagem clara (nao "unbound variable")
+  if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi
   case $1 in
     --repo) repo=${2-}; shift 2 ;;
     --tag) tag=${2-}; shift 2 ;;
@@ -31,17 +33,28 @@ done
 rc=0
 verify_tag_regex "$tag" || rc=$?
 (( rc == 0 )) || exit "$rc"
-[[ $perfil == hml ]] || { erro 'perfil invalido (so hml nesta fatia)'; exit 2; }
+# perfil: lista FECHADA, validada antes de qualquer git/cosign; cada perfil tem os seus slots (hml = web-hml; prod = web)
+case $perfil in
+  hml) esperados='API_DIGEST,WEB_HML_DIGEST' ;;
+  prod) esperados='API_DIGEST,WEB_DIGEST' ;;
+  *) erro 'perfil invalido (use hml ou prod)'; exit 2 ;;
+esac
+[[ -n $slots ]] || slots=$esperados
 input_nome_ghcr "$ns" NAMESPACE || exit 2
 input_caminho "$cfg" DOCKER_CONFIG || exit 2
 input_caminho "$saida" SAIDA || exit 2
 input_caminho "$repo" REPO || exit 2
 input_caminho "$trustenv" TRUST_ENV || exit 2
 [[ $slots =~ ^[A-Z_]+(,[A-Z_]+)*$ ]] || { erro 'lista de slots invalida'; exit 2; }
-case ",$slots," in *,WEB_DIGEST,*) erro 'o perfil hml nunca verifica o slot WEB_DIGEST'; exit 2 ;; esac
-[[ $slots == API_DIGEST,WEB_HML_DIGEST || $slots == WEB_HML_DIGEST,API_DIGEST ]] || { erro 'o perfil hml exige exatamente os slots API_DIGEST e WEB_HML_DIGEST'; exit 2; }
-[[ -d $cfg ]] || { erro 'DOCKER_CONFIG inexistente'; exit 2; }
+if [[ $perfil == hml ]]; then case ",$slots," in *,WEB_DIGEST,*) erro 'o perfil hml nunca verifica o slot WEB_DIGEST'; exit 2 ;; esac; fi
+if [[ $perfil == prod ]]; then case ",$slots," in *,WEB_HML_DIGEST,*) erro 'o perfil prod nunca verifica o slot WEB_HML_DIGEST'; exit 2 ;; esac; fi
+[[ $slots == "$esperados" || $slots == "${esperados#*,},${esperados%,*}" ]] || { erro "o perfil $perfil exige exatamente os slots ${esperados/,/ e }"; exit 2; }
+[[ -d $cfg && ! -L $cfg ]] || { erro 'DOCKER_CONFIG inexistente'; exit 2; }
+# diretorio de credenciais de leitura: do usuario, modo 0700 (o token nunca fica legivel por outros)
+[[ $(stat -c '%a %u' "$cfg") == "700 $(id -u)" ]] || { erro 'DOCKER_CONFIG deve ser 0700 e do usuario'; exit 2; }
 [[ -d $saida && ! -L $saida ]] || { erro 'diretorio de saida invalido'; exit 2; }
+# N-1: resultado ou residuo ANTERIOR na saida recusa JA AQUI (falha cedo, antes de git e cosign)
+if [[ -e $saida/verificado.env || -L $saida/verificado.env || -e $saida/.verificado.tmp || -L $saida/.verificado.tmp ]]; then erro 'ja existe verificado.env ou residuo na saida: use um diretorio novo'; exit 2; fi
 git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { erro 'REPO nao e um repositorio git'; exit 2; }
 
 TMP="$(mktemp -d)"
@@ -59,11 +72,18 @@ objeto_da_tag "$repo" "$tag" "releases/$tag.digests" >"$TMP/digests" || { erro '
 digests_parse "$TMP/digests" || exit 1
 revogados_efetivos "$repo" "$tag" "$VERIFY_FP" || exit 1
 
-# --- ETAPA 4: regras do perfil hml ---
+# --- ETAPA 4: regras do perfil (hml le o slot web SO de WEB_HML_DIGEST; prod SO de WEB_DIGEST; os dois nunca se misturam) ---
 [[ -n ${DIG[API_DIGEST]+x} && -n ${DIG[API_SHA]+x} ]] || { erro 'API_DIGEST e API_SHA sao obrigatorios'; exit 1; }
-[[ -n ${DIG[WEB_HML_DIGEST]+x} && -n ${DIG[WEB_SHA]+x} ]] || { erro 'WEB_HML_DIGEST e WEB_SHA sao obrigatorios no perfil hml'; exit 1; }
-if [[ -n ${DIG[WEB_DIGEST]+x} && ${DIG[WEB_DIGEST]} == "${DIG[WEB_HML_DIGEST]}" ]]; then erro 'WEB_HML_DIGEST igual a WEB_DIGEST'; exit 1; fi
-for slot in API_DIGEST WEB_HML_DIGEST; do
+if [[ $perfil == hml ]]; then
+  webslot=WEB_HML_DIGEST
+  [[ -n ${DIG[WEB_HML_DIGEST]+x} && -n ${DIG[WEB_SHA]+x} ]] || { erro 'WEB_HML_DIGEST e WEB_SHA sao obrigatorios no perfil hml'; exit 1; }
+  if [[ -n ${DIG[WEB_DIGEST]+x} && ${DIG[WEB_DIGEST]} == "${DIG[WEB_HML_DIGEST]}" ]]; then erro 'WEB_HML_DIGEST igual a WEB_DIGEST'; exit 1; fi
+else
+  webslot=WEB_DIGEST
+  [[ -n ${DIG[WEB_DIGEST]+x} && -n ${DIG[WEB_SHA]+x} ]] || { erro 'WEB_DIGEST e WEB_SHA sao obrigatorios no perfil prod'; exit 1; }
+  if [[ -n ${DIG[WEB_HML_DIGEST]+x} && ${DIG[WEB_DIGEST]} == "${DIG[WEB_HML_DIGEST]}" ]]; then erro 'WEB_DIGEST igual a WEB_HML_DIGEST'; exit 1; fi
+fi
+for slot in API_DIGEST "$webslot"; do
   for r in "${REVOGADOS[@]}"; do
     [[ ${DIG[$slot]} != "$r" ]] || { erro "digest revogado no slot $slot"; exit 1; }
   done
@@ -76,7 +96,7 @@ for slot in ${slots//,/ }; do
 done
 
 # --- ETAPA 6: so agora (todos os slots passaram) o resultado verificado e gravado, atomico e 0600 ---
-verificado_gravar "$saida" "TAG=$tag" "API_SHA=${DIG[API_SHA]}" "API_DIGEST=${DIG[API_DIGEST]}" "WEB_SHA=${DIG[WEB_SHA]}" "WEB_HML_DIGEST=${DIG[WEB_HML_DIGEST]}"
+verificado_gravar "$saida" "TAG=$tag" "API_SHA=${DIG[API_SHA]}" "API_DIGEST=${DIG[API_DIGEST]}" "WEB_SHA=${DIG[WEB_SHA]}" "$webslot=${DIG[$webslot]}"
 # trust.env so e gravado AQUI, depois de TUDO ter passado (atomico, 0600); falha antes = nada gravado.
 if (( gravar == 1 )); then trust_gravar "$trustenv" "$VERIFY_FP" "$pubsha"; fi
-printf 'ok: release %s verificada (perfil hml)\n' "$tag"
+printf 'ok: release %s verificada (perfil %s)\n' "$tag" "$perfil"
