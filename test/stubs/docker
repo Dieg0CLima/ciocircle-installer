@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Stub ESTRITO do docker: grava a chamada e FALHA com qualquer coisa imprevista (o instalador so pode fazer "docker run" do cosign).
+printf '%s\n' "$*" >>"${STUB_LOG:?}"
+[[ ${1-} == run ]] || { echo "stub docker: subcomando inesperado: ${1-}" >&2; exit 97; }
+case " $* " in *" --read-only "*) ;; *) echo 'stub docker: sem --read-only' >&2; exit 98 ;; esac
+case "$*" in *"--cap-drop ALL"*) ;; *) echo 'stub docker: sem --cap-drop ALL' >&2; exit 98 ;; esac
+case "$*" in *"--security-opt no-new-privileges"*) ;; *) echo 'stub docker: sem no-new-privileges' >&2; exit 98 ;; esac
+case "$*" in *"--pids-limit 64"*) ;; *) echo 'stub docker: sem pids-limit' >&2; exit 98 ;; esac
+case "$*" in *docker.sock*|*--privileged*) echo 'stub docker: montagem proibida' >&2; exit 98 ;; esac
+case "$*" in *":/root/.docker:ro"*) ;; *) echo 'stub docker: DOCKER_CONFIG nao esta so leitura' >&2; exit 98 ;; esac
+case "$*" in *"@sha256:"*) ;; *) echo 'stub docker: imagem sem digest' >&2; exit 98 ;; esac
+if [[ -n ${STUB_FALHA:-} && $* == *"$STUB_FALHA"* ]]; then echo 'stub docker: falha simulada' >&2; exit 1; fi
+exit 0

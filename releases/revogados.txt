@@ -1,0 +1,2 @@
+# Digests revogados (um "sha256:<64 hex>" por linha; igualdade EXATA; comentarios com "#").
+# Nasce VAZIO: o digest do ensaio entra DEPOIS, pelo roteiro. Revogar release publicada = tag nova com este arquivo atualizado.

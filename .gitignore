@@ -1,0 +1,10 @@
+# Segredos e estado de instalacao nunca entram no repositorio publico.
+env/*
+!env/*.env.example
+*.env
+!*.env.example
+verificado.env
+trust.env
+.docker-config/
+*.pem
+*.key

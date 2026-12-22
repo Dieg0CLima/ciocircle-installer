@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Verifica uma release do instalador (fatia C). NAO cria credencial, NAO usa o docker alem do cosign, NAO le a rede.
+# Uso: verificar-release --repo DIR --tag vN.N.N --perfil hml --namespace NS --docker-config DIR --saida DIR
+#                        [--slots A,B] [--trust-env ARQ] [--gravar-trust] [--imagem-cosign REF]
+set -euo pipefail
+umask 077
+# TRUST_ENTRADA so existe para o teste (INSTALADOR_TESTE=1); em producao o ambiente nunca redireciona a confirmacao.
+[[ ${INSTALADOR_TESTE-} == 1 ]] || unset TRUST_ENTRADA
+AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/verify.sh
+source "$AQUI/lib/verify.sh"
+
+repo= tag= perfil= ns= cfg= saida= slots='API_DIGEST,WEB_HML_DIGEST' trustenv=/etc/ciocircle/trust.env gravar=0 imagem=$COSIGN_IMAGEM_PADRAO
+while (( $# > 0 )); do
+  case $1 in
+    --repo) repo=${2-}; shift 2 ;;
+    --tag) tag=${2-}; shift 2 ;;
+    --perfil) perfil=${2-}; shift 2 ;;
+    --namespace) ns=${2-}; shift 2 ;;
+    --docker-config) cfg=${2-}; shift 2 ;;
+    --saida) saida=${2-}; shift 2 ;;
+    --slots) slots=${2-}; shift 2 ;;
+    --trust-env) trustenv=${2-}; shift 2 ;;
+    --imagem-cosign) imagem=${2-}; shift 2 ;;
+    --gravar-trust) gravar=1; shift ;;
+    *) erro "argumento desconhecido: $1"; exit 2 ;;
+  esac
+done
+
+# --- ETAPA 1: entrada validada ANTES de qualquer git, cosign ou rede (G-2) ---
+rc=0
+verify_tag_regex "$tag" || rc=$?
+(( rc == 0 )) || exit "$rc"
+[[ $perfil == hml ]] || { erro 'perfil invalido (so hml nesta fatia)'; exit 2; }
+input_nome_ghcr "$ns" NAMESPACE || exit 2
+input_caminho "$cfg" DOCKER_CONFIG || exit 2
+input_caminho "$saida" SAIDA || exit 2
+input_caminho "$repo" REPO || exit 2
+input_caminho "$trustenv" TRUST_ENV || exit 2
+[[ $slots =~ ^[A-Z_]+(,[A-Z_]+)*$ ]] || { erro 'lista de slots invalida'; exit 2; }
+case ",$slots," in *,WEB_DIGEST,*) erro 'o perfil hml nunca verifica o slot WEB_DIGEST'; exit 2 ;; esac
+[[ $slots == API_DIGEST,WEB_HML_DIGEST || $slots == WEB_HML_DIGEST,API_DIGEST ]] || { erro 'o perfil hml exige exatamente os slots API_DIGEST e WEB_HML_DIGEST'; exit 2; }
+[[ -d $cfg ]] || { erro 'DOCKER_CONFIG inexistente'; exit 2; }
+[[ -d $saida && ! -L $saida ]] || { erro 'diretorio de saida invalido'; exit 2; }
+git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { erro 'REPO nao e um repositorio git'; exit 2; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf -- "$TMP"' EXIT
+
+# --- ETAPA 2: tag assinada; allowed_signers e cosign.pub saem do OBJETO DA TAG e so valem se a ancora guardada os reconhece ---
+objeto_da_tag "$repo" "$tag" trust/allowed_signers >"$TMP/allowed_signers" || { erro 'tag sem trust/allowed_signers'; exit 1; }
+objeto_da_tag "$repo" "$tag" trust/cosign.pub >"$TMP/cosign.pub" || { erro 'tag sem trust/cosign.pub'; exit 1; }
+verify_git_tag "$repo" "$tag" "$TMP/allowed_signers" || exit 1
+pubsha="$(sha256sum "$TMP/cosign.pub" | cut -d' ' -f1)"
+trust_conferir "$trustenv" "$VERIFY_FP" "$pubsha" || exit 1
+
+# --- ETAPA 3: digests e revogados DA TAG (nunca da arvore de trabalho) ---
+objeto_da_tag "$repo" "$tag" "releases/$tag.digests" >"$TMP/digests" || { erro 'tag sem releases/<tag>.digests'; exit 1; }
+digests_parse "$TMP/digests" || exit 1
+revogados_efetivos "$repo" "$tag" "$VERIFY_FP" || exit 1
+
+# --- ETAPA 4: regras do perfil hml ---
+[[ -n ${DIG[API_DIGEST]+x} && -n ${DIG[API_SHA]+x} ]] || { erro 'API_DIGEST e API_SHA sao obrigatorios'; exit 1; }
+[[ -n ${DIG[WEB_HML_DIGEST]+x} && -n ${DIG[WEB_SHA]+x} ]] || { erro 'WEB_HML_DIGEST e WEB_SHA sao obrigatorios no perfil hml'; exit 1; }
+if [[ -n ${DIG[WEB_DIGEST]+x} && ${DIG[WEB_DIGEST]} == "${DIG[WEB_HML_DIGEST]}" ]]; then erro 'WEB_HML_DIGEST igual a WEB_DIGEST'; exit 1; fi
+for slot in API_DIGEST WEB_HML_DIGEST; do
+  for r in "${REVOGADOS[@]}"; do
+    [[ ${DIG[$slot]} != "$r" ]] || { erro "digest revogado no slot $slot"; exit 1; }
+  done
+done
+
+# --- ETAPA 5: cosign por digest, um slot por vez (a ordem importa so para o relato) ---
+for slot in ${slots//,/ }; do
+  verify_slot_info "$slot" || exit 1
+  verify_slot "$slot" "${DIG[$slot]}" "${DIG[$SLOT_SHAKEY]}" "$tag" "$TMP/cosign.pub" "$cfg" "$ns" "$imagem" || exit 1
+done
+
+# --- ETAPA 6: so agora (todos os slots passaram) o resultado verificado e gravado, atomico e 0600 ---
+verificado_gravar "$saida" "TAG=$tag" "API_SHA=${DIG[API_SHA]}" "API_DIGEST=${DIG[API_DIGEST]}" "WEB_SHA=${DIG[WEB_SHA]}" "WEB_HML_DIGEST=${DIG[WEB_HML_DIGEST]}"
+# trust.env so e gravado AQUI, depois de TUDO ter passado (atomico, 0600); falha antes = nada gravado.
+if (( gravar == 1 )); then trust_gravar "$trustenv" "$VERIFY_FP" "$pubsha"; fi
+printf 'ok: release %s verificada (perfil hml)\n' "$tag"

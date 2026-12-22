@@ -1,0 +1,4 @@
+# Fixture de PARIDADE (N-1): trecho do release-image.yml do web na origem fbff65b6c0fb (verify do passo de assinatura).
+V="--key /cosign.pub --insecure-ignore-tlog=true"
+cv verify $V -a ambiente=release -a componente=web -a "tag=${TAG}" "$WEB_REF" >/dev/null
+cv verify $V -a ambiente=homologacao -a componente=web-hml -a "tag=${TAG}" "$HML_REF" >/dev/null

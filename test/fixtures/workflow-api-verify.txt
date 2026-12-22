@@ -1,0 +1,4 @@
+# Fixture de PARIDADE (N-1): trecho do release-image.yml da API na origem b311e0e (verify do passo de assinatura).
+# Se o workflow mudar, a paridade falha e a T-9 reconfere. O instalador acrescenta SO "-a sha=<40 hex>" a estas flags.
+V="--key /cosign.pub --insecure-ignore-tlog=true"
+cv verify $V -a ambiente=release -a componente=api -a "tag=${TAG}" "$API_REF" >/dev/null

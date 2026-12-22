@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# O patch contra a arvore vazia preserva os modos: scripts 100755, bibliotecas/dados 100644 (provado com git apply em repo vazio).
+set -uo pipefail
+# shellcheck source=test/helpers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+
+gera_e_aplica() { # ORIGEM DESTINO_LS : patch da ORIGEM (indice temporario, arvore vazia) aplicado em repo vazio; ls-files -s em DESTINO_LS
+  local src=$1 out=$2 w="$TMPT/w.$((++N))"
+  mkdir -p "$w/dst"
+  cp -a "$src" "$w/src"
+  rm -rf -- "$w/src/.git"
+  iso git -C "$w/src" init -q -b main
+  iso git -C "$w/src" add -A
+  iso git -C "$w/src" diff --cached --binary --no-color --no-ext-diff 4b825dc642cb6eb9a060e54bf8d69288fbee4904 >"$w/p.diff"
+  iso git -C "$w/dst" init -q -b main
+  iso git -C "$w/dst" apply --index "$w/p.diff" || return 1
+  iso git -C "$w/dst" ls-files -s >"$out"
+}
+N=0
+gera_e_aplica "$RAIZ" "$TMPT/ls.txt"; assert_eq 0 $? "patch aplica em repositorio vazio"
+assert_eq 1 "$([[ -s $TMPT/ls.txt ]] && echo 1 || echo 0)" "ls-files -s nao vazio"
+modo() { awk -v f="$2" '$4==f {print $1}' "$1"; }
+for f in bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/verify_slots_test.sh test/verify_tag_real_test.sh test/higiene_test.sh test/mutantes_test.sh test/patch_modos_test.sh; do
+  assert_eq 100755 "$(modo "$TMPT/ls.txt" "$f")" "$f no patch: 100755"
+done
+for f in lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh trust/allowed_signers trust/cosign.pub tlds-reservados.txt releases/revogados.txt README.md .gitignore; do
+  assert_eq 100644 "$(modo "$TMPT/ls.txt" "$f")" "$f no patch: 100644"
+done
+assert_eq 30 "$(wc -l <"$TMPT/ls.txt" | tr -d " ")" "o patch leva os 30 arquivos"
+
+# CONTROLE: se um script perde o bit de execucao, o teste de modos ve 100644 (o teste nao e cego)
+cp -a "$RAIZ" "$TMPT/ctl"; chmod -x "$TMPT/ctl/bin/verificar-release"
+gera_e_aplica "$TMPT/ctl" "$TMPT/ls-ctl.txt"
+assert_eq 100644 "$(modo "$TMPT/ls-ctl.txt" bin/verificar-release)" "controle: sem +x o patch registra 100644 (o teste de modos detectaria)"
+
+resumo

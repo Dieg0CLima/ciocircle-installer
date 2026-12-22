@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Imprime a MAIOR tag de release (regex estrita, ordem NUMERICA por campo). Ensaio e tags fora do padrao sao ignorados.
+# Com --verificar a maior tag tem de passar no verify-tag; se nao passar, FALHA (nunca volta em silencio para a anterior).
+# Uso: ultima-versao --repo DIR [--verificar --trust-env ARQ]
+set -euo pipefail
+[[ ${INSTALADOR_TESTE-} == 1 ]] || unset TRUST_ENTRADA
+AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/verify.sh
+source "$AQUI/lib/verify.sh"
+
+repo= verificar=0 trustenv=/etc/ciocircle/trust.env
+while (( $# > 0 )); do
+  case $1 in
+    --repo) repo=${2-}; shift 2 ;;
+    --verificar) verificar=1; shift ;;
+    --trust-env) trustenv=${2-}; shift 2 ;;
+    *) erro "argumento desconhecido: $1"; exit 2 ;;
+  esac
+done
+input_caminho "$repo" REPO || exit 2
+git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || { erro 'REPO nao e um repositorio git'; exit 2; }
+
+# --- ETAPA: lista ---
+saida="$(tags_de_release "$repo")" || exit 1
+mapfile -t lista <<<"$saida"
+[[ -n $saida ]] || lista=()
+(( ${#lista[@]} > 0 )) || { erro 'nenhuma tag de release'; exit 1; }
+read -r _ _ _ maior <<<"${lista[0]}"
+
+# --- ETAPA: verificacao da MAIOR, sem fallback ---
+if (( verificar == 1 )); then
+  TMP="$(mktemp -d)"
+  trap 'rm -rf -- "$TMP"' EXIT
+  objeto_da_tag "$repo" "$maior" trust/allowed_signers >"$TMP/allowed_signers" || { erro "a maior tag ($maior) nao tem allowed_signers"; exit 1; }
+  verify_git_tag "$repo" "$maior" "$TMP/allowed_signers" || { erro "a maior tag ($maior) nao verifica: nao ha volta para a anterior"; exit 1; }
+  trust_ler "$trustenv" || { erro 'trust.env ausente'; exit 1; }
+  [[ $VERIFY_FP == "$TRUST_FP" ]] || { erro "a maior tag ($maior) foi assinada por chave nao guardada"; exit 1; }
+fi
+printf '%s\n' "$maior"

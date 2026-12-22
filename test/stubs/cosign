@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stub do cosign: o instalador NUNCA chama o cosign do host (so o conteiner por digest). Qualquer chamada falha e e gravada.
+printf 'cosign no host: %s\n' "$*" >>"${STUB_LOG:?}"
+exit 97
