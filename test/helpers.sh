@@ -4,6 +4,9 @@
 RAIZ="${INSTALADOR_RAIZ:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 source "$RAIZ/test/constantes.sh"
 export LC_ALL=C
+# Fatia E: a ancora trust.env e de ROOT por padrao; nos testes ela pertence a quem roda (o gancho so vale com INSTALADOR_TESTE=1).
+export INSTALADOR_UID_ANCORA
+INSTALADOR_UID_ANCORA="$(id -u)"
 export SENTINELA_SEGREDO='SENTINELA-7f3a91c2d4e58b60'
 N_ASSERT=0
 N_FALHA=0
@@ -23,8 +26,10 @@ assert_nao_contem() { afirma; [[ $1 != *"$2"* ]] || falha "$3 (contem '$2')"; }
 assert_arquivo() { afirma; [[ -e $1 ]] || falha "$2 (arquivo ausente: $1)"; }
 assert_sem_arquivo() { afirma; [[ ! -e $1 && ! -L $1 ]] || falha "$2 (arquivo existe: $1)"; }
 
+# Fatia E: a ancora trust.env e de root por padrao; os testes a tem como de quem roda, e isso so vale com INSTALADOR_TESTE=1 (iso o define;
+# os testes de PRODUCAO tiram a variavel com env -u).
 # Isolamento (S-1): HOME temporario, sem gitconfig global/sistema, sem agent, sem prompt.
-iso() { env -u SSH_AUTH_SOCK HOME="$ISO_HOME" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 "$@"; }
+iso() { env -u SSH_AUTH_SOCK INSTALADOR_TESTE=1 HOME="$ISO_HOME" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 "$@"; }
 
 # run COMANDO...: guarda saida (stdout+stderr) em RUN_OUT e o codigo em RUN_RC; varre o SENTINELA a cada chamada (S-6).
 contem_sentinela() { [[ $1 == *"$SENTINELA_SEGREDO"* ]]; }

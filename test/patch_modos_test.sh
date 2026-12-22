@@ -20,13 +20,13 @@ N=0
 gera_e_aplica "$RAIZ" "$TMPT/ls.txt"; assert_eq 0 $? "patch aplica em repositorio vazio"
 assert_eq 1 "$([[ -s $TMPT/ls.txt ]] && echo 1 || echo 0)" "ls-files -s nao vazio"
 modo() { awk -v f="$2" '$4==f {print $1}' "$1"; }
-for f in test/install_test.sh install.sh bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/verify_slots_test.sh test/verify_tag_real_test.sh test/higiene_test.sh test/mutantes_test.sh test/patch_modos_test.sh test/install_test.sh; do
+for f in test/ancora_nao_grava_test.sh test/mutantes_e_test.sh test/segredos_test.sh test/segredos_valores_test.sh test/preflight_test.sh test/trust_ancora_ld4_test.sh test/install_test.sh install.sh bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/verify_slots_test.sh test/verify_tag_real_test.sh test/higiene_test.sh test/mutantes_test.sh test/patch_modos_test.sh test/install_test.sh; do
   assert_eq 100755 "$(modo "$TMPT/ls.txt" "$f")" "$f no patch: 100755"
 done
-for f in lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh trust/allowed_signers trust/cosign.pub tlds-reservados.txt releases/revogados.txt README.md .gitignore; do
+for f in lib/preflight.sh lib/segleitura.sh lib/segredos.sh lib/segvalores.sh lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh trust/allowed_signers trust/cosign.pub tlds-reservados.txt releases/revogados.txt README.md .gitignore; do
   assert_eq 100644 "$(modo "$TMPT/ls.txt" "$f")" "$f no patch: 100644"
 done
-assert_eq 32 "$(wc -l <"$TMPT/ls.txt" | tr -d " ")" "o patch leva os 32 arquivos"
+assert_eq 42 "$(wc -l <"$TMPT/ls.txt" | tr -d " ")" "o patch leva os 42 arquivos (32 da D + 4 libs + 6 testes da E)"
 
 # CONTROLE: se um script perde o bit de execucao, o teste de modos ve 100644 (o teste nao e cego)
 cp -a "$RAIZ" "$TMPT/ctl"; chmod -x "$TMPT/ctl/bin/verificar-release"

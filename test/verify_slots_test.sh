@@ -172,19 +172,28 @@ vr "$M2" v1.0.0; assert_rc 0 "controle: maior tag com revogados validos passa"
 repo_novo "$TMPT/c-aus"; AU="$TMPT/c-aus"; faz_tag "$AU" v1.0.0 "$CH/k1" "$TMPT/sig1" "$TMPT/dig" -
 vr "$AU" v1.0.0; assert_rc_diferente_de_zero "revogados.txt ausente na tag pedida recusa"; assert_contem "$RUN_OUT" 'sem releases/revogados.txt' "mensagem"
 
-# ---- trust.env so e gravado no FIM (falha antes = nada gravado) ----
+# ---- trust.env NUNCA e gravado pelo verificar (decisao do Maestro): --gravar-trust = erro orientador no INICIO, com slot falho e com tudo ok ----
 rm -f "$TMPT/t-fim.env"
-LOG="$TMPT/stub.log"; : >"$LOG"; SAIDA="$TMPT/saida.fim"; mkdir -p "$SAIDA"; chmod 700 "$SAIDA"
 printf '%s\n%s\n' "$FP1" "$PUBSHA" >"$TMPT/dig-trust"
-run iso setsid -w env INSTALADOR_TESTE=1 TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" STUB_FALHA=ciocircle-web-hml "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-fim.env" --gravar-trust
-assert_rc_diferente_de_zero "slot falha com --gravar-trust"; assert_sem_arquivo "$TMPT/t-fim.env" "trust.env NAO gravado quando a verificacao falha"
-SAIDA="$TMPT/saida.fim2"; mkdir -p "$SAIDA"; chmod 700 "$SAIDA"
-run iso setsid -w env INSTALADOR_TESTE=1 TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-fim.env" --gravar-trust
-assert_rc 0 "tudo passa com --gravar-trust"; assert_arquivo "$TMPT/t-fim.env" "trust.env gravado no fim"
+# 1 caso de slot FALHO SEM a flag: a falha (antes do fim) continua exercitada; o stub do docker FOI chamado e nada e gravado
+LOG="$TMPT/stub.log"; : >"$LOG"; SAIDA="$TMPT/saida.fim"; mkdir -p "$SAIDA"; chmod 700 "$SAIDA"
+run iso setsid -w env INSTALADOR_TESTE=1 TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" STUB_FALHA=ciocircle-web-hml "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-fim.env"
+assert_rc_diferente_de_zero "slot falha SEM a flag"; assert_sem_arquivo "$TMPT/t-fim.env" "trust.env nunca gravado quando a verificacao falha"
+assert_eq 1 "$([[ -s $LOG ]] && echo 1 || echo 0)" "slot falho sem a flag: o stub do docker FOI chamado (a falha e depois da recusa que nao houve)"
+assert_sem_arquivo "$SAIDA/verificado.env" "slot falho: sem verificado.env"
+# os 2 casos COM a flag: erro orientador, 0 chamadas ao stub, nenhum verificado.env, nenhum trust.env
+for caso in falho ok; do
+  LOG="$TMPT/stub.log"; : >"$LOG"; SAIDA="$TMPT/saida.fim.$caso"; mkdir -p "$SAIDA"; chmod 700 "$SAIDA"
+  if [[ $caso == falho ]]; then FALHA=ciocircle-web-hml; else FALHA=''; fi
+  run iso setsid -w env INSTALADOR_TESTE=1 TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" STUB_FALHA="$FALHA" "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-fim.env" --gravar-trust
+  assert_rc 2 "--gravar-trust ($caso): erro orientador (rc 2)"; assert_contem "$RUN_OUT" 'install.sh preparar' "($caso) orienta o preparar"
+  assert_eq "" "$(cat "$LOG")" "($caso) 0 chamadas ao stub do docker"; assert_sem_arquivo "$SAIDA/verificado.env" "($caso) nenhum verificado.env"
+  assert_sem_arquivo "$TMPT/t-fim.env" "($caso) nenhum trust.env"
+done
 
 # ---- TRUST_ENTRADA em PRODUCAO (sem INSTALADOR_TESTE=1) e ignorado pelo caminho real ----
 rm -f "$TMPT/t-prod.env"; SAIDA="$TMPT/saida.prod"; mkdir -p "$SAIDA"; chmod 700 "$SAIDA"
-run iso setsid -w env TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-prod.env"
+run iso setsid -w env -u INSTALADOR_TESTE TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-prod.env"
 assert_rc_diferente_de_zero "sem INSTALADOR_TESTE=1 o TRUST_ENTRADA do ambiente e ignorado (sem terminal recusa)"
 
 # ---- D-1/M-D-1: TODA variavel DOCKER_* e limpa antes do docker (cada uma sozinha); o dir de leitura entra so pelo -v ----

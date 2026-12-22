@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 72 mutantes: cada um e uma copia TEMPORARIA do repositorio com UMA falha plantada; o teste que protege tem de REPROVAR.
+# 111 mutantes (112 antes da fatia E; o m66 saiu): cada um e uma copia TEMPORARIA do repositorio com UMA falha plantada; o teste que protege tem de REPROVAR.
 # Mutante que sobrevive = teste cego = falha. A arvore real nunca e alterada (hash conferido antes e depois).
 set -uo pipefail
 # shellcheck source=test/helpers.sh
@@ -47,9 +47,9 @@ m08() { mut $V 'sort -k1,1nr -k2,2nr -k3,3nr' 'sort -k4,4r'; }
 m09() { mut $V 'if verify_tag_regex "$tag" 2>/dev/null && [[ $tag =~ $VERIFY_TAG_RE ]]; then' 'if true; then'; }
 m10() { mut $UV '|| { erro "a maior tag ($maior) nao verifica: nao ha volta para a anterior"; exit 1; }' '|| { read -r _ _ _ maior <<<"${lista[1]:-}"; }' && mut $UV '  [[ $VERIFY_FP == "$TRUST_FP" ]] || { erro "a maior tag ($maior) foi assinada por chave nao guardada"; exit 1; }' '  :'; }
 m11() { mut $VR 'trust_conferir "$trustenv" "$VERIFY_FP" "$pubsha" || exit 1' ':'; }
-m12() { mut $V '[[ $fp == "$TRUST_FP" && $pubsha == "$TRUST_PUB_SHA" ]] && return 0' '[[ $pubsha == "$TRUST_PUB_SHA" ]] && return 0'; }
-m13() { mut $V '[[ $fp == "$TRUST_FP" && $pubsha == "$TRUST_PUB_SHA" ]] && return 0' '[[ $fp == "$TRUST_FP" ]] && return 0'; }
-m14() { mut $V 'trust_abrir_entrada || return 1' 'trust_abrir_entrada || return 0'; }
+m12() { mut $V 'if [[ $fp == "$TRUST_FP" && $pubsha == "$TRUST_PUB_SHA" ]]; then TRUST_GUARDADA=1; return 0; fi' 'if [[ $pubsha == "$TRUST_PUB_SHA" ]]; then TRUST_GUARDADA=1; return 0; fi'; }
+m13() { mut $V 'if [[ $fp == "$TRUST_FP" && $pubsha == "$TRUST_PUB_SHA" ]]; then TRUST_GUARDADA=1; return 0; fi' 'if [[ $fp == "$TRUST_FP" ]]; then TRUST_GUARDADA=1; return 0; fi'; }
+m14() { mut $V 'trust_abrir_entrada || { erro "$motivo"; return 1; }' 'trust_abrir_entrada || { erro "$motivo"; return 0; }'; }
 m15() { mut $V '[[ $fp == "$TRUST_FP" && $pubsha' '[[ ${fp:0:7} == "${TRUST_FP:0:7}" && $pubsha'; }
 m16() { mut $V 'VERIFY_FP=${BASH_REMATCH[2]}' 'VERIFY_FP=${BASH_REMATCH[1]}'; }
 m17() { mut $VR 'objeto_da_tag "$repo" "$tag" "releases/$tag.digests" >"$TMP/digests"' 'cat "$repo/releases/$tag.digests" >"$TMP/digests"'; }
@@ -105,7 +105,6 @@ m63() { mut $V '  input_sha40 "$sha" SHA || return 1' ':'; }
 
 m64() { mut $V 'if ! saida="$(revogados_ler "$tmpr")"; then rm -f -- "$tmpr"; erro "revogados.txt da tag ${2-} com linha invalida"; return 1; fi' 'saida="$(revogados_ler "$tmpr")" || true'; }
 m65() { mut $V '2>/dev/null && printf x)"' '2>/dev/null; printf x)"'; }
-m66() { mut $VR '# --- ETAPA 3' 'if (( gravar == 1 )); then trust_gravar "$trustenv" "$VERIFY_FP" "$pubsha"; fi
 # --- ETAPA 3'; }
 m67() { mut $V '[[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]' '[[ -n ${TRUST_ENTRADA-} ]]' && mut $VR '[[ ${INSTALADOR_TESTE-} == 1 ]] || unset TRUST_ENTRADA' ':'; }
 m68() { mut $V '-e $dir/verificado.env || -L $dir/verificado.env ]]' '-e $dir/nao-existe ]]'; }
@@ -170,13 +169,13 @@ roda M43 $TI m43; roda M44 $TI m44; roda M45 $TI m45; roda M46 $TI m46; roda M47
 roda M50 $TT m50; roda M51 $TT m51; roda M52 $TT m52; roda M53 $TH m53; roda M54 $TH m54; roda M55 $TS m55; roda M56 $TS m56
 roda M57 $TS m57; roda M58 $TV m58; roda M59 $TS m59; roda M60 $TS m60; roda M61 $TS m61; roda M62 $TV m62; roda M63 $TD m63
 
-roda M64 $TS m64; roda M65 $TS m65; roda M66 $TS m66; roda M67 $TS m67; roda M68 $TS m68; roda M69 $TU m69; roda M70 $TS m70; roda M71 $TS m71; roda M72 $TS m72
+roda M64 $TS m64; roda M65 $TS m65; roda M67 $TS m67; roda M68 $TS m68; roda M69 $TU m69; roda M70 $TS m70; roda M71 $TS m71; roda M72 $TS m72
 roda M73 $TV m73; roda M74 $TV m74; roda M75 $TV m75; roda M76 $TV m76; roda M77 $TS m77; roda M78 $TS m78; roda M79 $TS m79; roda M80 $TS m80; roda M81 $TS m81; roda M82 $TS m82; roda M83 $TN m83; roda M84 $TN m84; roda M85 $TN m85; roda M86 $TN m86; roda M87 $TN m87; roda M88 $TN m88; roda M89 $TN m89; roda M90 $TH m90; roda M91 $TN m91; roda M92 $TN m92; roda M93 $TS m93; roda M94 $TS m94; roda M95 $TS m95; roda M96 $TS m96; roda M97 $TN m97; roda M98 $TS m98; roda M99 $TN m99
 
 roda M100 $TV m100; roda M101 $TV m101; roda M102 $TV m102; roda M103 $TV m103; roda M104 $TN m104; roda M106 $TN m106; roda M107 $TN m107; roda M108 $TN m108; roda M109 $TN m109; roda M110 $TN m110; roda M111 $TS m111; roda M112 $TN m112; roda M113 $TN m113
 
-assert_eq 112 "$N" "112 mutantes executados"
-assert_eq 112 "$MORTOS" "112 mortos"
+assert_eq 111 "$N" "111 mutantes executados (112 menos o m66: o verificar nao grava mais a ancora; os mutantes do erro orientador estao em mutantes_e_test.sh)"
+assert_eq 111 "$MORTOS" "111 mortos"
 assert_eq 0 "$VIVOS" "0 sobreviventes"
 assert_eq 0 "$SEM_ALVO" "0 mutantes sem alvo"
 assert_eq "$ANTES" "$(hash_arvore)" "a arvore real ficou intacta (hash antes = depois)"

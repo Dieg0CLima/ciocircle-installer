@@ -138,20 +138,34 @@ verify_git_tag() {
 
 # ---- ancora de confianca (fora do repositorio): trust.env guardado ou confirmacao DIGITADA ----
 # trust_ler ARQUIVO : TRUST_FP e TRUST_PUB_SHA; 1 se ausente/incompleto.
+# A ancora de confianca pertence a ROOT (padrao) e tem modo <= 0644; link, outro dono ou modo maior = RECUSA. O dono/modo/tipo sao conferidos no
+# MESMO descritor que e lido (sem troca por link entre a checagem e a leitura). Gancho de teste: INSTALADOR_UID_ANCORA, so com INSTALADOR_TESTE=1.
+trust_uid_ancora() {
+  if [[ ${INSTALADOR_TESTE-} == 1 && ${INSTALADOR_UID_ANCORA-} =~ ^[0-9]+$ ]]; then printf '%s' "$INSTALADOR_UID_ANCORA"; else printf '0'; fi
+}
 trust_ler() {
-  local f=${1-} linha
+  local f=${1-} linha info rc=0
   TRUST_FP=
   TRUST_PUB_SHA=
-  [[ -f $f ]] || return 1
-  while IFS= read -r linha || [[ -n $linha ]]; do
+  TRUST_ESTADO=ausente   # ausente | recusada (existe mas dono/modo/link/conteudo errado) | ok
+  [[ -e $f || -L $f ]] || return 1
+  TRUST_ESTADO=recusada
+  [[ -f $f && ! -L $f ]] || return 1
+  exec 6<"$f" || return 1
+  info="$(stat -L -c '%u %a' /proc/self/fd/6 2>/dev/null)" || { exec 6<&-; return 1; }
+  if [[ ${info%% *} != "$(trust_uid_ancora)" ]] || (( (8#${info#* } & ~8#644) != 0 )); then exec 6<&-; return 1; fi
+  while IFS= read -r linha <&6 || [[ -n $linha ]]; do
     case $linha in
-      TRUST_SIGNER_FP=*) TRUST_FP=${linha#TRUST_SIGNER_FP=}; [[ $TRUST_FP =~ ^SHA256:[A-Za-z0-9+/]{43}$ ]] || return 1 ;;
-      TRUST_COSIGN_PUB_SHA256=*) TRUST_PUB_SHA=${linha#TRUST_COSIGN_PUB_SHA256=}; [[ $TRUST_PUB_SHA =~ ^[0-9a-f]{64}$ ]] || return 1 ;;
+      TRUST_SIGNER_FP=*) TRUST_FP=${linha#TRUST_SIGNER_FP=}; [[ $TRUST_FP =~ ^SHA256:[A-Za-z0-9+/]{43}$ ]] || rc=1 ;;
+      TRUST_COSIGN_PUB_SHA256=*) TRUST_PUB_SHA=${linha#TRUST_COSIGN_PUB_SHA256=}; [[ $TRUST_PUB_SHA =~ ^[0-9a-f]{64}$ ]] || rc=1 ;;
       ''|\#*) ;;
-      *) return 1 ;;
+      *) rc=1 ;;
     esac
-  done <"$f"
-  [[ -n $TRUST_FP && -n $TRUST_PUB_SHA ]]
+    (( rc == 0 )) || break
+  done
+  exec 6<&-
+  (( rc == 0 )) && [[ -n $TRUST_FP && -n $TRUST_PUB_SHA ]] || return 1
+  TRUST_ESTADO=ok
 }
 
 # trust_abrir_entrada : abre o TERMINAL (leitura no descritor 9, escrita no 8); sem terminal = recusa.
@@ -164,7 +178,8 @@ trust_abrir_entrada() {
     erro 'sem terminal para confirmar a ancora de confianca'
     return 1
   fi
-  exec 9<"$fonte" 8>>"$saida"
+  exec 9<"$fonte" || return 1
+  exec 8>>"$saida" || { exec 9<&-; return 1; }
 }
 
 # trust_dizer TEXTO... : mensagem para o operador, no terminal (descritor 8)
@@ -179,28 +194,43 @@ trust_digitado() {
 }
 
 # trust_conferir TRUST_ENV FP PUB_SHA : guardado igual = ok; ausente ou diferente = confirmacao digitada do valor novo.
-trust_conferir() {
+trust_conferir_i() {
   local arquivo=${1-} fp=${2-} pubsha=${3-} motivo
   if trust_ler "$arquivo"; then
-    [[ $fp == "$TRUST_FP" && $pubsha == "$TRUST_PUB_SHA" ]] && return 0
+    if [[ $fp == "$TRUST_FP" && $pubsha == "$TRUST_PUB_SHA" ]]; then TRUST_GUARDADA=1; return 0; fi
     motivo='a chave de assinatura ou a chave do cosign mudou: exige confirmacao digitada'
   else
-    motivo='sem trust.env: a primeira instalacao exige confirmacao digitada'
+    if [[ ${TRUST_ESTADO-} == recusada ]]; then motivo='a ancora (trust.env) existe mas foi RECUSADA (dono, modo ou link errados): exige confirmacao digitada'; else motivo='a ancora (trust.env) nao esta guardada: o root a grava com install.sh preparar; ate la, a primeira instalacao exige confirmacao digitada'; fi
   fi
-  trust_abrir_entrada || return 1
+  trust_abrir_entrada || { erro "$motivo"; return 1; }
   trust_dizer "ATENCAO: $motivo"
   if ! trust_ler "$arquivo" || [[ $fp != "$TRUST_FP" ]]; then trust_digitado 'fingerprint da chave de tags' "$fp" || return 1; fi
   if ! trust_ler "$arquivo" || [[ $pubsha != "$TRUST_PUB_SHA" ]]; then trust_digitado 'sha256 do cosign.pub' "$pubsha" || return 1; fi
   return 0
 }
 
-# trust_gravar ARQUIVO FP PUB_SHA : grava trust.env (0600, atomico). So com pedido explicito do chamador.
+# trust_conferir : wrapper UNICO (L-D4): fecha os descritores 8 e 9 da confirmacao em TODOS os caminhos de retorno (guardado igual, sem terminal,
+# falha parcial da abertura, erro de digitacao, sucesso). Nenhum filho (git, docker do cosign) herda o terminal.
+trust_conferir() {
+  local rc=0
+  # shellcheck disable=SC2034  # lida por bin/verificar-release (mesmo shell)
+  TRUST_GUARDADA=0
+  trust_conferir_i "$@" || rc=$?
+  exec 8>&- 9<&-
+  return "$rc"
+}
+
+# trust_gravar ARQUIVO FP PUB_SHA : grava a ANCORA (trust.env, root 0644, atomico). NAO e chamada pelo verificar (ele nunca grava a ancora);
+# existe para o 'install.sh preparar' da fatia E2 (root, com os valores digitados do PO) e hoje so e coberta por teste direto (a E v2 nao a chama em nenhum fluxo).
 trust_gravar() {
   local arquivo=${1-} dir tmp
+  # a ancora e de root, modo 0644: --gravar-trust e o UNICO passo do instalador que exige uid 0
+  [[ "$(id -u)" == "$(trust_uid_ancora)" ]] || { erro 'gravar a ancora de confianca exige o dono dela (root): rode so este passo como root'; return 1; }
+  [[ ! -L $arquivo && ( ! -e $arquivo || -f $arquivo ) ]] || { erro 'destino da ancora e link ou nao e arquivo comum: recusado'; return 1; }
   dir="$(dirname "$arquivo")"
   tmp="$(umask 077; mktemp "$dir/.trust.XXXXXX")" || return 1
   printf 'TRUST_SIGNER_FP=%s\nTRUST_COSIGN_PUB_SHA256=%s\n' "$2" "$3" >"$tmp"
-  chmod 600 "$tmp"
+  chmod 644 "$tmp"
   mv -T -- "$tmp" "$arquivo"
 }
 

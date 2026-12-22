@@ -40,7 +40,7 @@ vt v1.0.4 "$TMPT/sig2"; assert_rc 0 "assinada por k2 com signers k2 passa no ver
 
 # ---- ancora guardada x confirmacao digitada (C-1, L-C-3, N-4) ----
 PUBSHA="$(sha256sum "$RAIZ/trust/cosign.pub" | cut -d' ' -f1)"
-tc() { run setsid -w bash -c 'source "$1/lib/verify.sh"; trust_conferir "$2" "$3" "$4"' _ "$RAIZ" "$1" "$2" "$3"; }
+tc() { run setsid -w env INSTALADOR_TESTE=1 bash -c 'source "$1/lib/verify.sh"; trust_conferir "$2" "$3" "$4"' _ "$RAIZ" "$1" "$2" "$3"; }
 escreve_trust "$TMPT/trust.env" "$FP1" "$PUBSHA"
 tc "$TMPT/trust.env" "$FP1" "$PUBSHA";       assert_rc 0 "guardado igual passa sem pergunta"
 rm -f "$TMPT/trust-ausente.env"

@@ -8,20 +8,28 @@ cd "$RAIZ" || exit 1
 mapfile -t ARQS < <(find install.sh lib bin test -type f \( -name '*.sh' -o -path 'bin/*' -o -path 'test/stubs/*' \) | sort)
 assert_eq 1 "$([[ ${#ARQS[@]} -ge 15 ]] && echo 1 || echo 0)" "ha scripts suficientes para varrer (${#ARQS[@]})"
 CODIGO=(install.sh lib/*.sh bin/*)
+# listas EXATAS (grep -Fx): so estas linhas inteiras ficam fora do varredor; qualquer variacao (ex.: 'recusa_xtrace; set -x') continua pega
+XT_PERMITIDAS="$TMPT/xt.perm"; ARROBAS_PERMITIDAS="$TMPT/arr.perm"
+printf '%s\n' 'if [[ $- == *x* || ${SHELLOPTS-} == *xtrace* || -n ${BASH_XTRACEFD+x} ]]; then' '  echo '\''erro: rastro (xtrace) ligado: recusado, ele imprimiria valores de segredos (tire bash -x, SHELLOPTS=xtrace e BASH_XTRACEFD)'\'' >&2' '# recusa_xtrace : o rastro (xtrace) imprimiria os valores dos segredos. "set +x" interno nao basta (o rastro ja ligado imprime as linhas' '# anteriores e BASH_XTRACEFD/SHELLOPTS o redirecionam), entao RECUSA: $- com x, SHELLOPTS com xtrace ou BASH_XTRACEFD definida (mesmo vazia).' 'recusa_xtrace() {' '  if [[ $- == *x* || ${SHELLOPTS-} == *xtrace* || -n ${BASH_XTRACEFD+x} ]]; then' '    erro '\''rastro (xtrace) ligado: recusado, ele imprimiria valores de segredos (tire bash -x, SHELLOPTS=xtrace e BASH_XTRACEFD)'\''' '  recusa_xtrace || return 2' >"$XT_PERMITIDAS"
+printf '%s\n' 'lib/segvalores.sh:SEG_ALFABETO_LINHA='\''^[A-Za-z0-9 +/=._:@,<>-]*$'\''' 'lib/segvalores.sh:  for x in "${SEG_PLACEHOLDERS[@]}"; do [[ $m != "$x" ]] || return 0; done' 'lib/segvalores.sh:seg_modelo_url() { printf '\''postgres://%s:%s@%s:5432/%s%s'\'' "$SEG_APP_DB_USER" "$2" "$SEG_DB_HOST" "$SEG_DB_BASE" "$1"; }' 'lib/segvalores.sh:    opmail) [[ $v =~ ^([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)* <[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+>)$ ]] && ! seg_placeholder "$v" ;;' 'lib/segvalores.sh:    opemails) [[ $v =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+(,[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+)*$ ]] && ! seg_placeholder "$v" ;;' 'lib/segvalores.sh:seg_mail_endereco_ok() { [[ ${1-} =~ ^[a-z0-9][a-z0-9._+-]{0,63}@ciocircle\.com\.br$ ]]; }' >"$ARROBAS_PERMITIDAS"
 
 for f in "${ARQS[@]}"; do run bash -n "$f"; assert_rc 0 "bash -n $f"; done
 for f in "${CODIGO[@]}"; do
   assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_])eval[[:space:]]' "$f")" "$f: sem eval"
   assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_-])(curl|wget)([[:space:]]|$)' "$f")" "$f: sem curl/wget"
   assert_eq 0 "$(grep -Ec '\$\{![A-Za-z_]' "$f")" "$f: sem indirecao \${!var}"
-  assert_eq 0 "$(grep -Ec '(^|[[:space:];])set[[:space:]]+-[a-zA-Z]*x|set[[:space:]]+-o[[:space:]]+xtrace|BASH_XTRACEFD' "$f")" "$f: sem xtrace"
-  assert_eq 0 "$(grep -Ec 'docker[[:space:]]+(pull|login|logout|push|build|compose)' "$f")" "$f: nao chama pull/login/logout/push/build"
+  # fatia E: as linhas que RECUSAM o rastro (xtrace ligado) citam SHELLOPTS/BASH_XTRACEFD de proposito; qualquer outro uso continua proibido
+  assert_eq 0 "$(grep -Fxv -f "$XT_PERMITIDAS" "$f" | grep -Ec '(^|[[:space:];])set[[:space:]]+-[a-zA-Z]*x|set[[:space:]]+-o[[:space:]]+xtrace|BASH_XTRACEFD')" "$f: sem xtrace"
+  # fatia E: "docker compose version" (so cliente, sem daemon) e permitido no preflight; compose up/pull/etc continuam proibidos
+  assert_eq 0 "$(grep -Ec 'docker[[:space:]]+(pull|login|logout|push|build)' "$f")" "$f: nao chama pull/login/logout/push/build"
+  # LISTA BRANCA: o unico "docker compose" permitido e "docker compose version" (qualquer outro subcomando, inclusive cp/kill/rm/ps, falha; L-EQ-4: opcoes globais entre docker e compose, como --context x, tambem contam)
+  assert_eq 0 "$(( $(grep -oE 'docker([[:space:]]+[^[:space:]]+){0,3}[[:space:]]+compose([^[:alnum:]_-]|$)' "$f" | wc -l) - $(grep -oE 'docker[[:space:]]+compose[[:space:]]+version([^[:alnum:]_-]|$)' "$f" | wc -l) ))" "$f: so 'docker compose version' (lista branca)"
 done
 # invisiveis em UTF-8 (bytes) em qualquer arquivo versionavel
 INV="$(LC_ALL=C grep -rlP '\xE2\x80[\x8B-\x8F\xA8-\xAE]|\xE2\x81[\xA0-\xA4]|\xEF\xBB\xBF|\xC2\xA0' lib bin test README.md releases .gitignore tlds-reservados.txt trust 2>/dev/null | tr '\n' ' ')"
 assert_eq "" "$INV" "nenhum caractere invisivel/bidi/BOM/NBSP (bytes)"
 # arroba so em "docker pull ...@digest" (aqui: imagens "@sha256") e e-mail de teste
-ARROBAS="$(grep -rn '@' lib bin README.md releases .gitignore | grep -Ev '@sha256|@\$digest|@\$D_|"\$\{?@\}?"|\$@|\[@\]|\$\{\*?@\}' | tr '\n' ';')"
+ARROBAS="$(grep -rH '@' lib bin README.md releases .gitignore | grep -Fvx -f "$ARROBAS_PERMITIDAS" | grep -Ev '@sha256|@\$digest|@\$D_|"\$\{?@\}?"|\$@|\[@\]|\$\{\*?@\}' | tr '\n' ';')"
 assert_eq "" "$ARROBAS" "arrobas fora de @digest/@ do bash"
 assert_eq "" "$(grep -rnE '[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' lib bin README.md releases | tr '\n' ';')" "nenhum e-mail em codigo/docs de producao"
 # hex >= 32 so nas constantes conhecidas (digest tem prefixo sha256:, cosign image conhecida)
@@ -29,7 +37,7 @@ HEX="$(grep -rnoE '[0-9a-f]{32,}' lib bin README.md releases tlds-reservados.txt
 assert_eq "" "$HEX" "hex longo so a imagem do cosign por digest"
 # modos no indice/arvore
 for f in install.sh bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/*_test.sh; do assert_eq 1 "$([[ -x $f ]] && echo 1 || echo 0)" "$f executavel"; done
-for f in lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh; do assert_eq 0 "$([[ -x $f ]] && echo 1 || echo 0)" "$f NAO executavel (biblioteca)"; done
+for f in lib/preflight.sh lib/segleitura.sh lib/segredos.sh lib/segvalores.sh lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh; do assert_eq 0 "$([[ -x $f ]] && echo 1 || echo 0)" "$f NAO executavel (biblioteca)"; done
 # tamanho
 for f in test/*_test.sh; do
   max=300; [[ $f == test/mutantes_test.sh ]] && max=450

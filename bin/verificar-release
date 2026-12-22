@@ -10,7 +10,7 @@ AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/verify.sh
 source "$AQUI/lib/verify.sh"
 
-repo='' tag='' perfil='' ns='' cfg='' saida='' slots='' trustenv=/etc/ciocircle/trust.env gravar=0 imagem=$COSIGN_IMAGEM_PADRAO
+repo='' tag='' perfil='' ns='' cfg='' saida='' slots='' trustenv=/etc/ciocircle/trust.env imagem=$COSIGN_IMAGEM_PADRAO
 while (( $# > 0 )); do
   # opcao com valor e o valor ausente: mensagem clara (nao "unbound variable")
   if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi
@@ -24,7 +24,7 @@ while (( $# > 0 )); do
     --slots) slots=${2-}; shift 2 ;;
     --trust-env) trustenv=${2-}; shift 2 ;;
     --imagem-cosign) imagem=${2-}; shift 2 ;;
-    --gravar-trust) gravar=1; shift ;;
+    --gravar-trust) erro 'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora'; exit 2 ;;
     *) erro "argumento desconhecido: $1"; exit 2 ;;
   esac
 done
@@ -97,6 +97,7 @@ done
 
 # --- ETAPA 6: so agora (todos os slots passaram) o resultado verificado e gravado, atomico e 0600 ---
 verificado_gravar "$saida" "TAG=$tag" "API_SHA=${DIG[API_SHA]}" "API_DIGEST=${DIG[API_DIGEST]}" "WEB_SHA=${DIG[WEB_SHA]}" "$webslot=${DIG[$webslot]}"
-# trust.env so e gravado AQUI, depois de TUDO ter passado (atomico, 0600); falha antes = nada gravado.
-if (( gravar == 1 )); then trust_gravar "$trustenv" "$VERIFY_FP" "$pubsha"; fi
 printf 'ok: release %s verificada (perfil %s)\n' "$tag" "$perfil"
+if [[ ${TRUST_GUARDADA-0} != 1 ]]; then
+  { printf '##################################################\n# ATENCAO: a ancora nao esta guardada (a conferencia foi pela confirmacao digitada).\n# O root a grava com install.sh preparar.\n##################################################\n'; } >&2
+fi
