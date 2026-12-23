@@ -76,13 +76,27 @@ seg_conteudo() {
 SEG_LIMPAR_TMP=()
 SEG_LIMPAR_MOV=()
 SEG_EM_ESCRITA=0
+declare -A SEG_LIMPAR_INO=()
+SEG_PRESERVADOS=()
+# seg_preservados_txt : sufixo das mensagens, SO quando a limpeza preservou algo (S-E2P-3): diz o NOME (nunca valor) do que sobreviveu
+seg_preservados_txt() {
+  if [[ ${#SEG_PRESERVADOS[@]} -gt 0 ]]; then printf ' PRESERVADO (nao se prova ser do instalador; confira antes de apagar): %s.' "${SEG_PRESERVADOS[*]}"; fi
+}
 seg_limpar_execucao() {
   local p a
+  local -a mantem=()
+  SEG_PRESERVADOS=()
+  # ATENCAO: esta conferencia (inclusive a do link) TEM de rodar ANTES de remover os temporarios: depois, o inode do temporario ja nao existe para comparar
+  # S-6: so remove o que e NOSSO: o destino precisa ser arquivo REGULAR, nao link, com o MESMO inode do temporario que movemos (alheio, link ou outro tipo que surgiu no meio sobrevive)
+  for a in "${SEG_LIMPAR_MOV[@]}"; do
+    if [[ ! -e $SEG_DIR/$a && ! -L $SEG_DIR/$a ]] || [[ -f $SEG_DIR/$a && ! -L $SEG_DIR/$a && -n ${SEG_LIMPAR_INO[$a]-} && "$(stat -c %i -- "$SEG_DIR/$a" 2>/dev/null)" == "${SEG_LIMPAR_INO[$a]}" ]]; then mantem+=("$a"); else SEG_PRESERVADOS+=("$a"); fi
+  done
+  SEG_LIMPAR_MOV=("${mantem[@]}")
   for p in "${SEG_LIMPAR_TMP[@]}"; do rm -f -- "$p"; done
   for a in "${SEG_LIMPAR_MOV[@]}"; do rm -f -- "$SEG_DIR/$a"; done
   SEG_LIMPAR_TMP=(); SEG_LIMPAR_MOV=()
 }
-seg_sinal() { seg_limpar_execucao; erro 'interrompido: removidos os temporarios e os arquivos criados NESTA execucao (nada que ja existia foi tocado)'; exit 130; }
+seg_sinal() { seg_limpar_execucao; erro 'interrompido: removidos os temporarios e os arquivos criados NESTA execucao que se prova serem do instalador (nada que ja existia foi tocado); confira o diretorio antes de rodar de novo, nao apague arquivos as cegas'"$(seg_preservados_txt)"; exit 130; }
 seg_saida() { if [[ $SEG_EM_ESCRITA == 1 ]]; then seg_limpar_execucao; fi; }
 
 seg_escrever_todos() {
@@ -107,11 +121,12 @@ seg_escrever_todos() {
       dest="$SEG_DIR/$a"
       # -n: nunca sobrescreve (fecha a janela entre a checagem e o mv); o temporario TEM de ter sumido, senao o destino ja existia
       if [[ -e $dest || -L $dest ]]; then falhou=$a; break; fi  # destino ja existe: NAO e nosso, nunca entra na limpeza
-      # registrado ANTES do mv (L-V2-2): uma interrupcao entre o mv e o registro nao deixa arquivo orfao
+      # registrado ANTES do mv (L-V2-2): uma interrupcao entre o mv e o registro nao deixa arquivo orfao; o inode do temporario (que o mv preserva) prova depois
+      # que o destino e NOSSO (S-6)
+      SEG_LIMPAR_INO[$a]="$(stat -c %i -- "${TMP[$a]}")" || { falhou=$a; break; }
       SEG_LIMPAR_MOV+=("$a")
       if ! mv -T -n -- "${TMP[$a]}" "$dest" || [[ -e ${TMP[$a]} ]]; then
-        # o temporario continua la = o mv recusou (destino surgiu no meio): o destino NAO e nosso, sai da lista de limpeza
-        if [[ -e ${TMP[$a]} ]]; then unset 'SEG_LIMPAR_MOV[-1]'; fi
+        # o temporario continua la = o mv recusou (destino surgiu no meio): o destino NAO e nosso (o inode nao confere, S-6)
         falhou=$a; break
       fi
       movidos+=("$a")
@@ -120,7 +135,7 @@ seg_escrever_todos() {
   if [[ -n $falhou ]]; then
     seg_limpar_execucao
     SEG_EM_ESCRITA=0; trap - INT TERM HUP EXIT
-    erro "FALHA ao gravar $falhou: removidos os arquivos criados NESTA execucao (${movidos[*]:-nenhum}); nada que ja existia foi tocado; rode de novo"
+    erro "FALHA ao gravar $falhou: removidos os arquivos criados NESTA execucao (${movidos[*]:-nenhum}); nada que ja existia foi tocado; rode de novo.$(seg_preservados_txt)"
     return 1
   fi
   SEG_EM_ESCRITA=0; SEG_LIMPAR_TMP=(); SEG_LIMPAR_MOV=(); trap - INT TERM HUP EXIT
@@ -165,7 +180,7 @@ servidor_segredos() {
       for a in "${SEG_ARQUIVOS[@]}"; do
         printf 'arquivo %s: %s%s\n' "$a" "${SEG_ST[$a]}" "$([[ ${SEG_ST[$a]} == ausente || ${SEG_ST[$a]} == completo ]] || seg_faltantes "$a" | sed 's/^\(.\)/ (faltam:\1/;s/$/)/;s/()//')"
       done
-      erro "CONJUNTO DE SEGREDOS EM MISTURA: nada foi alterado. Se o banco AINDA NAO foi inicializado, apague os 4 arquivos deste diretorio e rode de novo; se o banco JA foi inicializado, NAO regenere (a senha do banco ja existe): restaure o backup ou acrescente a mao a chave que falta. Perfil em uso: $SEG_PERFIL (banco $SEG_DB_BASE): se o conjunto foi gerado com outro perfil, rode com o mesmo --perfil"
+      erro "CONJUNTO DE SEGREDOS EM MISTURA: nada foi alterado. Se o banco AINDA NAO foi inicializado, apague os 4 arquivos deste diretorio (depois de conferir um a um que sao seus, por exemplo sobras de uma interrupcao anterior: o instalador preserva o que nao prova ser dele) e rode de novo; se o banco JA foi inicializado, NAO regenere (a senha do banco ja existe): restaure o backup ou acrescente a mao a chave que falta. Perfil em uso: $SEG_PERFIL (banco $SEG_DB_BASE): se o conjunto foi gerado com outro perfil, rode com o mesmo --perfil"
       return 1 ;;
     completo)
       seg_cruzado || return 1

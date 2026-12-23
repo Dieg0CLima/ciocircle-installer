@@ -49,10 +49,11 @@ pf_sistema() {
   kb="$(awk '/^MemTotal:/ {print $2}' "$mem" 2>/dev/null)"
   # 8 GB nominais: o kernel reserva parte, entao o piso e 7,6 milhoes de kB
   if [[ $kb =~ ^[0-9]+$ ]] && [[ $kb -ge 7600000 ]]; then pf_ok 'RAM de 8 GB ou mais'; else pf_falha 'RAM abaixo de 8 GB'; fi
-  dir=/opt/ciocircle
+  # os dados ficam sob /srv/ciocircle (C-4, fatia G): mede AQUI (ou no pai existente mais proximo); gancho de teste so com INSTALADOR_TESTE=1
+  dir="$(seg_gancho INSTALADOR_PREFIXO_SRV /srv/ciocircle)"
   while [[ ! -d $dir && $dir != / ]]; do dir="$(dirname -- "$dir")"; done
   livre="$(df -Pk -- "$dir" 2>/dev/null | awk 'NR==2 {print $4}')"
-  if [[ $livre =~ ^[0-9]+$ ]] && [[ $livre -ge 83886080 ]]; then pf_ok 'disco livre de 80 GB ou mais (em /opt/ciocircle ou no pai existente)'; else pf_falha 'disco livre abaixo de 80 GB (em /opt/ciocircle ou no pai existente)'; fi
+  if [[ $livre =~ ^[0-9]+$ ]] && [[ $livre -ge 83886080 ]]; then pf_ok "disco livre de 80 GB ou mais (medido em $dir)"; else pf_falha "disco livre abaixo de 80 GB (medido em $dir)"; fi
 }
 
 pf_portas() {

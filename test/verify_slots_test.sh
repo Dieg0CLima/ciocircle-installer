@@ -172,7 +172,7 @@ vr "$M2" v1.0.0; assert_rc 0 "controle: maior tag com revogados validos passa"
 repo_novo "$TMPT/c-aus"; AU="$TMPT/c-aus"; faz_tag "$AU" v1.0.0 "$CH/k1" "$TMPT/sig1" "$TMPT/dig" -
 vr "$AU" v1.0.0; assert_rc_diferente_de_zero "revogados.txt ausente na tag pedida recusa"; assert_contem "$RUN_OUT" 'sem releases/revogados.txt' "mensagem"
 
-# ---- trust.env NUNCA e gravado pelo verificar (decisao do Maestro): --gravar-trust = erro orientador no INICIO, com slot falho e com tudo ok ----
+# ---- trust.env NUNCA e gravado pelo verificar (decisao do Maestro): --gravar-trust (opcao REMOVIDA na E2) = rc 2 no INICIO (meio: "argumento desconhecido"; ultimo: "exige um valor"), com slot falho e com tudo ok ----
 rm -f "$TMPT/t-fim.env"
 printf '%s\n%s\n' "$FP1" "$PUBSHA" >"$TMPT/dig-trust"
 # 1 caso de slot FALHO SEM a flag: a falha (antes do fim) continua exercitada; o stub do docker FOI chamado e nada e gravado
@@ -181,12 +181,15 @@ run iso setsid -w env INSTALADOR_TESTE=1 TRUST_ENTRADA="$TMPT/dig-trust" PATH="$
 assert_rc_diferente_de_zero "slot falha SEM a flag"; assert_sem_arquivo "$TMPT/t-fim.env" "trust.env nunca gravado quando a verificacao falha"
 assert_eq 1 "$([[ -s $LOG ]] && echo 1 || echo 0)" "slot falho sem a flag: o stub do docker FOI chamado (a falha e depois da recusa que nao houve)"
 assert_sem_arquivo "$SAIDA/verificado.env" "slot falho: sem verificado.env"
-# os 2 casos COM a flag: erro orientador, 0 chamadas ao stub, nenhum verificado.env, nenhum trust.env
-for caso in falho ok; do
+# os casos COM a flag (falho/ok x meio/ultimo): rc 2, 0 chamadas ao stub, nenhum verificado.env, nenhum trust.env
+for caso in falho ok falho-meio ok-meio; do
   LOG="$TMPT/stub.log"; : >"$LOG"; SAIDA="$TMPT/saida.fim.$caso"; mkdir -p "$SAIDA"; chmod 700 "$SAIDA"
-  if [[ $caso == falho ]]; then FALHA=ciocircle-web-hml; else FALHA=''; fi
-  run iso setsid -w env INSTALADOR_TESTE=1 TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" STUB_FALHA="$FALHA" "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-fim.env" --gravar-trust
-  assert_rc 2 "--gravar-trust ($caso): erro orientador (rc 2)"; assert_contem "$RUN_OUT" 'install.sh preparar' "($caso) orienta o preparar"
+  if [[ $caso == falho* ]]; then FALHA=ciocircle-web-hml; else FALHA=''; fi
+  if [[ $caso == *-meio ]]; then EXTRA=(--gravar-trust --slots 'API_DIGEST,WEB_HML_DIGEST'); else EXTRA=(--gravar-trust); fi
+  run iso setsid -w env INSTALADOR_TESTE=1 TRUST_ENTRADA="$TMPT/dig-trust" PATH="$RAIZ/test/stubs:$PATH" STUB_LOG="$LOG" STUB_FALHA="$FALHA" "$RAIZ/bin/verificar-release" --repo "$R1" --tag v1.0.0 --perfil hml --namespace "$NS" --docker-config "$CFG" --saida "$SAIDA" --trust-env "$TMPT/t-fim.env" "${EXTRA[@]}"
+  assert_rc 2 "--gravar-trust ($caso): rc 2"
+  if [[ $caso == *-meio ]]; then assert_contem "$RUN_OUT" 'argumento desconhecido: --gravar-trust' "($caso) 'argumento desconhecido'"; else assert_contem "$RUN_OUT" 'a opcao --gravar-trust exige um valor' "($caso) 'exige um valor'"; fi
+  assert_nao_contem "$RUN_OUT" "$FP1" "($caso) sem o fingerprint"; assert_nao_contem "$RUN_OUT" "$PUBSHA" "($caso) sem o sha256"
   assert_eq "" "$(cat "$LOG")" "($caso) 0 chamadas ao stub do docker"; assert_sem_arquivo "$SAIDA/verificado.env" "($caso) nenhum verificado.env"
   assert_sem_arquivo "$TMPT/t-fim.env" "($caso) nenhum trust.env"
 done

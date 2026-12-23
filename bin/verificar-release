@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifica uma release do instalador (fatia C). NAO cria credencial, NAO usa o docker alem do cosign, NAO le a rede.
 # Uso: verificar-release --repo DIR --tag vN.N.N --perfil hml|prod --namespace NS --docker-config DIR --saida DIR
-#                        [--slots A,B] [--trust-env ARQ] [--gravar-trust] [--imagem-cosign REF]
+#                        [--slots A,B] [--trust-env ARQ] [--imagem-cosign REF]
 set -euo pipefail
 umask 077
 # TRUST_ENTRADA so existe para o teste (INSTALADOR_TESTE=1); em producao o ambiente nunca redireciona a confirmacao.
@@ -13,7 +13,7 @@ source "$AQUI/lib/verify.sh"
 repo='' tag='' perfil='' ns='' cfg='' saida='' slots='' trustenv=/etc/ciocircle/trust.env imagem=$COSIGN_IMAGEM_PADRAO
 while (( $# > 0 )); do
   # opcao com valor e o valor ausente: mensagem clara (nao "unbound variable")
-  if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi
+  if [[ $1 == --* ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi
   case $1 in
     --repo) repo=${2-}; shift 2 ;;
     --tag) tag=${2-}; shift 2 ;;
@@ -24,7 +24,6 @@ while (( $# > 0 )); do
     --slots) slots=${2-}; shift 2 ;;
     --trust-env) trustenv=${2-}; shift 2 ;;
     --imagem-cosign) imagem=${2-}; shift 2 ;;
-    --gravar-trust) erro 'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora'; exit 2 ;;
     *) erro "argumento desconhecido: $1"; exit 2 ;;
   esac
 done

@@ -10,6 +10,100 @@ if [[ $- == *x* || ${SHELLOPTS-} == *xtrace* || -n ${BASH_XTRACEFD+x} ]]; then
   echo 'erro: rastro (xtrace) ligado: recusado, ele imprimiria valores de segredos (tire bash -x, SHELLOPTS=xtrace e BASH_XTRACEFD)' >&2
   exit 2
 fi
+
+# >>> ambiente do preparar (funcao PURA: R-9). Monta a lista BRANCA do processo reexecutado: UID REAL, valor de INSTALADOR_TESTE, TERM de entrada e,
+# depois, os ganchos declarados (so valem com INSTALADOR_TESTE=1 e uid real diferente de 0). Imprime uma NAME=VALUE por linha.
+preparar_lista_branca() {
+  local uid=${1-} teste=${2-} term=${3-} h
+  shift 3
+  printf '%s\n' 'PATH=/usr/sbin:/usr/bin:/sbin:/bin' 'LANG=C' 'LC_ALL=C' 'HOME=/root'
+  if [[ $term =~ ^[A-Za-z0-9._+-]{1,40}$ ]]; then printf 'TERM=%s\n' "$term"; else printf '%s\n' 'TERM=dumb'; fi
+  if [[ $teste == 1 && $uid != 0 ]]; then for h in "$@"; do if [[ $h == INSTALADOR_* ]]; then printf '%s\n' "$h"; fi; done; fi
+  return 0
+}
+# preparar_ganchos : as variaveis INSTALADOR_* do ambiente atual (NOME=VALOR), menos a marca; so builtins
+preparar_ganchos() {
+  local n
+  local -a nomes
+  PREP_HOOKS=()
+  mapfile -t nomes < <(compgen -A export)
+  for n in "${nomes[@]}"; do
+    [[ $n == INSTALADOR_* && $n != INSTALADOR_REEXEC ]] || continue
+    local -n ref=$n
+    PREP_HOOKS+=("$n=$ref")
+    unset -n ref
+  done
+}
+# preparar_confere_clone AQUI : M-E2P-1. Roda ANTES de qualquer source (o root nunca carrega codigo que outro usuario pode ter alterado): SO builtins e
+# /usr/bin/stat absoluto. (a) AQUI resolvido (cd -P / pwd -P) nao pode estar sob /srv/ciocircle; (b) install.sh, lib/common.sh, lib/ancora.sh,
+# lib/preparar.sh e TODAS as pastas pais ate / com dono 0 e sem escrita de grupo/outros; falha do stat = recusa. A conferencia completa (todos os lib/*.sh)
+# continua em prep_clone_ok, depois. Ganchos de teste so com INSTALADOR_TESTE=1 e uid real != 0 (cada um na mesma linha da guarda).
+preparar_confere_clone() {
+  local raiz f d info uid modo ate=/ raizuid=0 srv=/srv/ciocircle ok=0
+  [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && ${INSTALADOR_UID_RAIZ-} =~ ^[0-9]+$ ]] && raizuid=$INSTALADOR_UID_RAIZ
+  [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_PAIS_ATE-} ]] && ate=$INSTALADOR_PAIS_ATE
+  [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_PREFIXO_SRV-} ]] && srv=$INSTALADOR_PREFIXO_SRV
+  raiz="$(builtin cd -P -- "${1-}" 2>/dev/null && builtin pwd -P)" || { builtin printf '%s\n' 'erro: clone: diretorio do install.sh ilegivel' >&2; return 1; }
+  PREPARAR_RAIZ=$raiz  # S-E2P-5: o ramo carrega e usa SO este caminho RESOLVIDO (nao o $AQUI com componentes de link): sem janela entre a conferencia e o source
+  if [[ $raiz == "$srv" || $raiz == "$srv"/* ]]; then
+    builtin printf '%s\n' "erro: o preparar nao roda de dentro de $srv: o root nunca executa codigo de uma pasta que o usuario da aplicacao pode alterar (use o clone do root)" >&2
+    return 1
+  fi
+  for f in "$raiz/install.sh" "$raiz/lib/common.sh" "$raiz/lib/ancora.sh" "$raiz/lib/preparar.sh"; do
+    if [[ -L $f ]]; then builtin printf '%s\n' "erro: clone: $f e um link: recusado (o root so carrega arquivos comuns do proprio clone)" >&2; ok=1; continue; fi
+    info="$(/usr/bin/stat -c '%u %a' -- "$f" 2>/dev/null)" || { builtin printf '%s\n' "erro: clone: $f ilegivel" >&2; ok=1; continue; }
+    uid=${info%% *}; modo=${info#* }
+    if [[ $uid != "$raizuid" ]] || (( (8#$modo & 8#022) != 0 )); then builtin printf '%s\n' "erro: clone: $f precisa ser do root e nao gravavel por grupo/outros" >&2; ok=1; fi
+  done
+  d=$raiz/lib
+  info="$(/usr/bin/stat -c '%u %a' -- "$d" 2>/dev/null)" || { builtin printf '%s\n' "erro: clone: $d ilegivel" >&2; ok=1; }
+  if [[ -n $info ]]; then
+    uid=${info%% *}; modo=${info#* }
+    if [[ $uid != "$raizuid" ]] || (( (8#$modo & 8#022) != 0 )); then builtin printf '%s\n' "erro: clone: o diretorio $d precisa ser do root e nao gravavel por grupo/outros" >&2; ok=1; fi
+  fi
+  d=$raiz
+  while :; do
+    info="$(/usr/bin/stat -c '%u %a' -- "$d" 2>/dev/null)" || { builtin printf '%s\n' "erro: clone: $d ilegivel" >&2; ok=1; break; }
+    uid=${info%% *}; modo=${info#* }
+    if [[ $uid != "$raizuid" ]] || (( (8#$modo & 8#022) != 0 )); then builtin printf '%s\n' "erro: clone: o diretorio $d precisa ser do root e nao gravavel por grupo/outros" >&2; ok=1; fi
+    [[ $d == "$ate" || $d == / ]] && break
+    d="${d%/*}"; [[ -n $d ]] || d=/
+  done
+  return "$ok"
+}
+# <<< ambiente do preparar
+
+if [[ ${1-} == preparar ]]; then
+  [[ $- == *p* ]] || { builtin printf '%s\n' 'erro: o preparar so roda no modo privilegiado do bash e pelo caminho ABSOLUTO: env -i /bin/bash -p /caminho/install.sh preparar (ver README)' >&2; builtin exit 2; }
+  PATH=/usr/sbin:/usr/bin:/sbin:/bin
+  if [[ ${INSTALADOR_REEXEC-} != 1 || ${2-} != --reexecutado ]]; then
+    [[ ${BASH_SOURCE[0]} == /* ]] || { builtin printf '%s\n' 'erro: rode o preparar pelo caminho ABSOLUTO do install.sh (ver README)' >&2; builtin exit 2; }
+    shift
+    [[ ${1-} != --reexecutado ]] || shift
+    preparar_ganchos
+    mapfile -t PREP_LISTA < <(preparar_lista_branca "$UID" "${INSTALADOR_TESTE-}" "${TERM-}" "${PREP_HOOKS[@]}")
+    builtin exec /usr/bin/env -i "${PREP_LISTA[@]}" INSTALADOR_REEXEC=1 /bin/bash -p "${BASH_SOURCE[0]}" preparar --reexecutado "$@"
+  fi
+  # 2a passada: o ambiente tem de ser EXATAMENTE a lista branca (nomes e VALORES) e nao pode haver funcao exportada; so as variaveis que o proprio
+  # bash cria (PWD, SHLVL, OLDPWD, _) sao toleradas.
+  preparar_ganchos
+  PREP_ESPERADO="$(preparar_lista_branca "$UID" "${INSTALADOR_TESTE-}" "${TERM-}" "${PREP_HOOKS[@]}"; builtin printf '%s\n' INSTALADOR_REEXEC=1)"
+  PREP_ATUAL="$(/usr/bin/env | /usr/bin/grep -Ev '^(PWD|SHLVL|OLDPWD|_)=')"
+  if [[ -n $(declare -Fx) || "$(builtin printf '%s\n' "$PREP_ESPERADO" | /usr/bin/sort)" != "$(builtin printf '%s\n' "$PREP_ATUAL" | /usr/bin/sort)" ]]; then
+    builtin printf '%s\n' 'erro: ambiente do preparar fora da lista branca ou funcao exportada presente: abra um shell limpo e use env -i /bin/bash -p /caminho/install.sh preparar (ver README)' >&2
+    builtin exit 2
+  fi
+  set -euo pipefail
+  umask 077
+  AQUI="${BASH_SOURCE[0]%/*}"
+  preparar_confere_clone "$AQUI" || builtin exit 1
+  # shellcheck source=lib/preparar.sh
+  source "$PREPARAR_RAIZ/lib/preparar.sh"
+  shift 2
+  servidor_preparar "$PREPARAR_RAIZ" "$@"
+  builtin exit $?
+fi
+
 set -euo pipefail
 umask 077
 
@@ -31,9 +125,11 @@ uso() {
   cat <<'USO'
 uso: bash install.sh preflight [--perfil hml|prod] [--usuario-app NOME] [--segredos-dir DIR]
      bash install.sh segredos  [--perfil hml|prod] [--usuario-app NOME] [--segredos-dir DIR]
+     bash install.sh preparar   (como root, UMA vez; ver README: env -i /bin/bash -p /caminho/install.sh preparar)
      bash install.sh verificar --tag vN.N.N --perfil hml|prod --namespace NS --docker-config DIR --saida DIR
                                [--repo DIR] [--trust-env ARQ]
   preflight  confere o servidor (SO leitura: usuario, sistema, ferramentas, portas, diretorio de segredos); nao escreve nada
+  preparar   cria o usuario ciocircle, as pastas e a ancora de confianca (root, uma vez, digitando os valores do PO)
   segredos   cria os arquivos de segredo que FALTAM (nunca sobrescreve) como o usuario da aplicacao; 0600 em diretorio 0700
   verificar  confere a tag assinada, os digests e as assinaturas das imagens; grava verificado.env em --saida (diretorio NOVO, 0700)
   ajuda      mostra esta mensagem
@@ -107,7 +203,7 @@ aviso_teste
 tag='' perfil='' repo=$AQUI ns='' cfg='' saida=''
 while (( $# > 0 )); do
   # opcao com valor e o valor ausente: mensagem clara (nao "unbound variable")
-  if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi
+  if [[ $1 == --* ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi
   case $1 in
     --tag) tag=${2-}; shift 2 ;;
     --perfil) perfil=${2-}; shift 2 ;;
@@ -116,7 +212,6 @@ while (( $# > 0 )); do
     --docker-config) cfg=${2-}; shift 2 ;;
     --saida) saida=${2-}; shift 2 ;;
     --trust-env) trustenv=${2-}; shift 2 ;;
-    --gravar-trust) erro 'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora'; exit 2 ;;
     *) erro "argumento desconhecido: $1"; exit 2 ;;
   esac
 done

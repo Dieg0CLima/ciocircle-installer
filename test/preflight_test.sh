@@ -108,4 +108,33 @@ assert_nao_contem "$RUN_OUT" 'HUB_AMBIENTE=homologacao' "nunca o valor"
 find "$SD" -mindepth 1 -delete; run env "${TE[@]}" bash "$RAIZ/install.sh" segredos --usuario-app "$USR" --segredos-dir "$SD" --perfil hml >/dev/null
 printf 'HUB_AMBIENTE=homologacao\nMAIL_REAL_DELIVERY=\n' >>"$SD/api.env"; pfp --perfil hml; assert_rc 0 "hml: o preflight segue aceitando (as regras do envio real sao do segredos)"
 
+# ---- B-1..B-3 (E2, L-E2V7-2): o disco e medido em /srv/ciocircle (ou no pai existente mais proximo); o caminho medido aparece na mensagem ----
+cat >"$FER/df" <<STUB
+#!/bin/bash
+for a in "\$@"; do p=\$a; done
+printf '%s\n' "\$p" >>"$TMPT/df-args.log"
+kb=\$(grep -F -m1 "\$p " "$TMPT/df.regras" | cut -d' ' -f2)
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nx 1 1 %s 1pc /\n' "\${kb:-100000000}"
+STUB
+chmod 755 "$FER/df"
+SRVB="$TMPT/srvb"; mkdir -p "$SRVB"
+# caso 1: /srv/ciocircle ausente, o pai existe: mede o PAI; espaco SUFICIENTE no pai e INSUFICIENTE no caminho antigo e no ausente -> passa
+printf '/opt/ciocircle 1000\n%s/ciocircle 1000\n%s 100000000\n' "$SRVB" "$SRVB" >"$TMPT/df.regras"; : >"$TMPT/df-args.log"
+pf "INSTALADOR_PREFIXO_SRV=$SRVB/ciocircle"; assert_rc 0 "disco: espaco suficiente no PAI existente passa (o caminho antigo, insuficiente, nao e medido)"
+assert_contem "$RUN_OUT" "medido em $SRVB" "B-1: a mensagem cita o caminho MEDIDO (o pai existente)"
+assert_eq "$SRVB" "$(tail -1 "$TMPT/df-args.log")" "B-1: o df foi chamado com o pai existente exato"
+assert_nao_contem "$RUN_OUT" 'opt/ciocircle' "B-3: /opt/ciocircle nao aparece em nenhuma mensagem"
+# caso 2: o caminho existe e e INSUFICIENTE (o caminho antigo e suficiente) -> reprova, citando o caminho
+mkdir -p "$SRVB/ciocircle"; printf '/opt/ciocircle 100000000\n%s/ciocircle 1000\n' "$SRVB" >"$TMPT/df.regras"; : >"$TMPT/df-args.log"
+pf "INSTALADOR_PREFIXO_SRV=$SRVB/ciocircle"; assert_rc_diferente_de_zero "disco: insuficiente em /srv/ciocircle reprova mesmo com o caminho antigo suficiente"
+assert_contem "$RUN_OUT" "FALHA  disco livre abaixo de 80 GB (medido em $SRVB/ciocircle)" "B-1: a mensagem cita o caminho exato"
+assert_eq "$SRVB/ciocircle" "$(tail -1 "$TMPT/df-args.log")" "B-2: com o caminho presente, o df mede o proprio caminho"
+assert_nao_contem "$RUN_OUT" 'opt/ciocircle' "B-3: /opt/ciocircle nao aparece (reprovacao)"
+# caso 3: nem o caminho nem o pai existem: sobe ate o ancestral existente
+printf '%s 100000000\n' "$TMPT" >"$TMPT/df.regras"; : >"$TMPT/df-args.log"
+pf "INSTALADOR_PREFIXO_SRV=$TMPT/nada/ciocircle"; assert_rc 0 "disco: sem o caminho e sem o pai, mede o ancestral existente"
+assert_eq "$TMPT" "$(tail -1 "$TMPT/df-args.log")" "B-2: mede o ancestral existente mais proximo"
+# controle: o df stub volta ao padrao
+printf '#!/bin/bash\nprintf "Filesystem 1024-blocks Used Available Capacity Mounted\\nx 1 1 100000000 1pc /\\n"\n' >"$FER/df"
+
 resumo

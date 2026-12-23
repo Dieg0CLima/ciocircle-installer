@@ -31,7 +31,7 @@ roda() {
 }
 
 REGEX_OLD="'^v(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\$'"
-V=lib/verify.sh; I=lib/input.sh; VR=bin/verificar-release; UV=bin/ultima-versao; IN=install.sh
+V=lib/verify.sh; A=lib/ancora.sh; I=lib/input.sh; VR=bin/verificar-release; UV=bin/ultima-versao; IN=install.sh
 TV=verify_tag_real_test.sh; TS=verify_slots_test.sh; TI=input_test.sh; TU=ultima_versao_test.sh; TT=trust_guardado_test.sh; TD=digests_parser_test.sh; TH=higiene_test.sh; TP=hosts_paridade_test.sh; TN=install_test.sh
 GIT_VT='saida="$(git -C "$repo" -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=$signers" verify-tag "refs/tags/$tag" 2>&1)" ||'
 STUB_VT="saida='for ciocircle-release with ED25519 key SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; true ||"
@@ -100,13 +100,13 @@ m59() { mut $V '&& verify_git_tag "$repo" "$cand" "$tmp/sigs" 2>/dev/null && [[ 
 m60() { mut $VR 'verify_tag_regex "$tag" || rc=$?' ':'; }
 m61() { mut $VR 'for slot in ${slots//,/ }; do' 'verificado_gravar "$saida" "TAG=$tag" "API_SHA=${DIG[API_SHA]}" "API_DIGEST=${DIG[API_DIGEST]}" "WEB_SHA=${DIG[WEB_SHA]}" "WEB_HML_DIGEST=${DIG[WEB_HML_DIGEST]}"
 for slot in ${slots//,/ }; do'; }
-m62() { mut $V '[[ $digitado == "$2" ]] ||' '[[ $2 == *"$digitado"* ]] ||'; }
+m62() { mut $A '[[ $digitado == "$2" ]] ||' '[[ $2 == *"$digitado"* ]] ||'; }
 m63() { mut $V '  input_sha40 "$sha" SHA || return 1' ':'; }
 
 m64() { mut $V 'if ! saida="$(revogados_ler "$tmpr")"; then rm -f -- "$tmpr"; erro "revogados.txt da tag ${2-} com linha invalida"; return 1; fi' 'saida="$(revogados_ler "$tmpr")" || true'; }
 m65() { mut $V '2>/dev/null && printf x)"' '2>/dev/null; printf x)"'; }
 # --- ETAPA 3'; }
-m67() { mut $V '[[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]' '[[ -n ${TRUST_ENTRADA-} ]]' && mut $VR '[[ ${INSTALADOR_TESTE-} == 1 ]] || unset TRUST_ENTRADA' ':'; }
+m67() { mut $A '[[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]' '[[ -n ${TRUST_ENTRADA-} ]]' && mut $VR '[[ ${INSTALADOR_TESTE-} == 1 ]] || unset TRUST_ENTRADA' ':'; }
 m68() { mut $V '-e $dir/verificado.env || -L $dir/verificado.env ]]' '-e $dir/nao-existe ]]'; }
 m69() { mut $V "|| { erro 'falha ao listar as tags'; return 1; }" '|| true'; }
 m70() { mut $V '--security-opt no-new-privileges ' ''; }
@@ -141,10 +141,10 @@ m97() { mut $IN $'case $perfil in hml|prod) ;; *) erro \'perfil invalido (use hm
 m98() { mut $VR "  *) erro 'perfil invalido (use hml ou prod)'; exit 2 ;;" "  *) esperados='API_DIGEST,WEB_HML_DIGEST' ;;"; }
 m99() { mut $IN 'verify_tag_regex "$tag" || rc=$?' ':'; }
 
-m100() { mut $V $'  printf \'Digite o valor COMPLETO de %s (vindo do canal do PO): \' "$1" >&8' $'  printf \'Digite o valor COMPLETO de %s (vindo do canal do PO): \' "$1" >&2'; }
-m101() { mut $V $'(vindo do canal do PO): \' "$1" >&8' $'(vindo do canal do PO, esperado %s): \' "$1" "$2" >&8'; }
+m100() { mut $A $'  printf \'Digite o valor COMPLETO de %s (vindo do canal do PO): \' "$1" >&8' $'  printf \'Digite o valor COMPLETO de %s (vindo do canal do PO): \' "$1" >&2'; }
+m101() { mut $A $'(vindo do canal do PO): \' "$1" >&8' $'(vindo do canal do PO, esperado %s): \' "$1" "$2" >&8'; }
 m102() { mut $V '  trust_dizer "ATENCAO: $motivo"' '  aviso "ATENCAO: $motivo"'; }
-m103() { mut $V '[[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; saida=${TRUST_SAIDA:-/dev/null}' '[[ -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; saida=${TRUST_SAIDA:-/dev/null}'; }
+m103() { mut $A '[[ ${INSTALADOR_TESTE-} == 1 && -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; saida=${TRUST_SAIDA:-/dev/null}' '[[ -n ${TRUST_ENTRADA-} ]]; then fonte=$TRUST_ENTRADA; saida=${TRUST_SAIDA:-/dev/null}'; }
 m104() { mut $IN 'trap finalizar EXIT
 aviso_teste' ':'  && mut $IN '# aviso do arquivo de confianca (so diferente do padrao), ANTES das validacoes e de novo no fim
 aviso_trust' 'aviso_trust' && mut $IN 'case $perfil in hml|prod) ;; *) erro '"'"'perfil invalido (use hml ou prod)'"'"'; exit 2 ;; esac' 'case $perfil in hml|prod) ;; *) erro '"'"'perfil invalido (use hml ou prod)'"'"'; exit 2 ;; esac
@@ -152,8 +152,8 @@ trap finalizar EXIT; aviso_teste'; }
 m106() { mut $IN '  if [[ ${trustenv-} != "$TRUST_PADRAO" ]]; then' '  if false; then'; }
 m107() { mut $IN '  aviso_trust
   rm -f -- "$ERRF"' '  rm -f -- "$ERRF"'; }
-m108() { mut $IN 'if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
-m109() { mut $VR 'if [[ $1 == --* && $1 != --gravar-trust ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
+m108() { mut $IN 'if [[ $1 == --* ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
+m109() { mut $VR 'if [[ $1 == --* ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
 m110() { mut $UV 'if [[ $1 == --* && $1 != --verificar ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' ':'; }
 m111() { mut $V $'erro "variavel DOCKER_* com nome invalido: $(printf \'%q\' "$nome") (so o nome e citado)"' $'erro "variavel DOCKER_* com nome invalido: $kv"'; }
 m112() { printf "\n  imagem-cosign: use --imagem-cosign x\n" >>"$CP/install.sh"; }

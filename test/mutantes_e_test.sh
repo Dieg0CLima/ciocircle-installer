@@ -48,6 +48,22 @@ m323() { mut lib/segvalores.sh $'[[ ${l[i]} != "${l[j]}" ]] || return 1' $'true'
 m324() { mut lib/segleitura.sh $'    seg_mail_credencial_ok "${A[MAIL_REAL_SMTP_USERNAME]-}" ||' $'    true ||'; }
 m325() { mut lib/segleitura.sh $'    seg_mail_url_ok "${A[APP_PUBLIC_URL]-}" ||' $'    true ||'; }
 m326() { mut lib/segvalores.sh $'$((10#$1)) -ge 1 && $((10#$1)) -le 200' $'$1 -ge 1 && $1 -le 200'; }
+m335() { mut bin/verificar-release $'    *) erro "argumento desconhecido: $1"; exit 2 ;;' $'    *) exit 2 ;;'; }
+m336() { mut install.sh $'    *) erro "argumento desconhecido: $1"; exit 2 ;;' $'    *) exit 2 ;;'; }
+m337() { mut bin/verificar-release $'    *) erro "argumento desconhecido: $1"; exit 2 ;;' $'    *) erro "argumento desconhecido: $1"; exit 0 ;;'; }
+m338() { mut install.sh $'    *) erro "argumento desconhecido: $1"; exit 2 ;;' $'    *) erro "argumento desconhecido: $1"; exit 0 ;;'; }
+m339() { mut bin/verificar-release $'if [[ $1 == --* ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' $':'; }
+m340() { mut install.sh $'if [[ $1 == --* ]]; then [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; exit 2; }; fi' $':'; }
+m341() { mut bin/verificar-release $'    *) erro "argumento desconhecido: $1"; exit 2 ;;' $'    *) erro "argumento desconhecido: $1 $(cat "${TRUST_ENTRADA-/dev/null}" 2>/dev/null)"; exit 2 ;;'; }
+m342() { mut lib/preflight.sh $'dir="$(seg_gancho INSTALADOR_PREFIXO_SRV /srv/ciocircle)"' $'dir=/opt/ciocircle'; }
+m343() { mut lib/preflight.sh 'if docker compose version >/dev/null 2>&1' 'if docker compose version >/dev/null 2>&1 && docker compose ps >/dev/null 2>&1'; }
+m344() { mut lib/preflight.sh 'if docker compose version >/dev/null 2>&1' 'if docker --context x --host y compose version >/dev/null 2>&1'; }
+m345() { mut lib/segredos.sh $'|| [[ -f $SEG_DIR/$a && ! -L $SEG_DIR/$a && -n ${SEG_LIMPAR_INO[$a]-} && "$(stat -c %i -- "$SEG_DIR/$a" 2>/dev/null)" == "${SEG_LIMPAR_INO[$a]}" ]]; then' $'|| true; then'; }
+m346() { mut lib/segredos.sh $'SEG_LIMPAR_INO[$a]="$(stat -c %i -- "${TMP[$a]}")" || { falhou=$a; break; }' $'SEG_LIMPAR_INO[$a]=0'; }
+m347() { mut lib/verify.sh $'trust_digitado \'sha256 do cosign.pub\' "$pubsha" || return 1; fi\n' $'trust_digitado \'sha256 do cosign.pub\' "$pubsha" || return 1; fi\n  trust_gravar "$arquivo" "$fp" "$pubsha" || true\n'; }
+m348() { mut lib/preflight.sh 'if docker compose version >/dev/null 2>&1' 'if docker compose version; docker compose ps'; }
+m349() { mut lib/segredos.sh $'[[ -f $SEG_DIR/$a && ! -L $SEG_DIR/$a && -n ${SEG_LIMPAR_INO[$a]-} && "$(stat -c %i --' $'[[ -n ${SEG_LIMPAR_INO[$a]-} && "$(stat -L -c %i --'; }
+m350() { mut lib/segredos.sh $'"$(stat -c %i -- "$SEG_DIR/$a" 2>/dev/null)" == "${SEG_LIMPAR_INO[$a]}"' $'"$(stat -c %i -- "$SEG_DIR/$a" 2>/dev/null || echo "${SEG_LIMPAR_INO[$a]}")" == "${SEG_LIMPAR_INO[$a]}"'; }
 m316() { mut lib/verify.sh $'then TRUST_GUARDADA=1; return 0; fi' $'then return 0; fi'; }
 m317() { mut lib/segvalores.sh $'prod) SEG_PERFIL=prod; SEG_DB_BASE=$SEG_BASE_PROD ;;' $'prod) SEG_PERFIL=prod; SEG_DB_BASE=$SEG_BASE_HML ;;'; }
 m318() { mut lib/segvalores.sh $'    *) return 1 ;;\n  esac\n}\n' $'    *) SEG_PERFIL=${1-}; SEG_DB_BASE=ciocircle_${1-} ;;\n  esac\n}\n'; }
@@ -55,12 +71,6 @@ m319() { mut lib/preflight.sh $'seg_define_perfil "$2" || { erro \'perfil invali
 m320() { mut lib/segvalores.sh $'  [[ ${#l[@]} -ge 1 && ${#l[@]} -le 3 ]] || return 1\n' $'  [[ ${#l[@]} -ge 1 ]] || return 1\n'; }
 m321() { mut lib/segvalores.sh $'[[ ${x,,} == ciocircle.com.br ]] || return 1; done' $'true; done'; }
 m322() { mut lib/segleitura.sh $'    seg_mail_dominios_ok "${A[INVITATION_RECIPIENT_DOMAINS]-}" ||' $'    true ||'; }
-m312() { mut install.sh $'if [[ $1 == --* && $1 != --gravar-trust ]]; then' $'if [[ $1 == --* ]]; then'; }
-m313() { mut bin/verificar-release $'if [[ $1 == --* && $1 != --gravar-trust ]]; then' $'if [[ $1 == --* ]]; then'; }
-m314() { mut bin/verificar-release $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2 ;;' $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 0 ;;'; }
-m315() { mut bin/verificar-release $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2 ;;' $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora \'"$(cat "${TRUST_ENTRADA-/dev/null}" 2>/dev/null)"; exit 2 ;;'; }
-m310() { mut bin/verificar-release $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2 ;;' $'    --gravar-trust) GRAV=1; shift ;;' && mut bin/verificar-release $'printf \'ok: release %s verificada (perfil %s)\\n\' "$tag" "$perfil"\n' $'if [[ ${GRAV-0} == 1 ]]; then erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2 fi\nprintf \'ok: release %s verificada (perfil %s)\\n\' "$tag" "$perfil"\n'; }
-m311() { mut bin/verificar-release $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2 ;;' $'    --gravar-trust) if [[ $# -ge 2 ]]; then erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2; fi; shift ;;'; }
 m284() { mut lib/segredos.sh $'  trap seg_sinal INT TERM HUP\n  trap seg_saida EXIT\n' $'  :\n'; }
 m285() { mut lib/segredos.sh $'    if ! [[ ${v,,} =~ $SEG_PALAVRAS_RECUSADAS ]]; then GEN=$v; return 0; fi' $'    GEN=$v; return 0'; }
 m287() { mut lib/segvalores.sh $'SEG_MAIL_EXCLUIDAS=(MAIL_SANDBOX_SMTP_HOST MAIL_SANDBOX_SMTP_PORT SMTP_USERNAME SMTP_PASSWORD)' $'SEG_MAIL_EXCLUIDAS=()'; }
@@ -76,11 +86,13 @@ m296() { mut lib/segvalores.sh $'seg_mail_porta_ok() { [[ -z ${1-} || ${1-} == 5
 m297() { mut lib/segleitura.sh $'TICKET_PREVIOUS_PUBLIC_KEYS|opkeys|0' $'TICKET_PREVIOUS_PUBLIC_KEYS|opx|0'; }
 m298() { mut lib/segvalores.sh $'install -d -m 0755 -o root -g root /etc/ciocircle && install -d -m 0700 -o %s -g %s /etc/ciocircle/secrets' $'install -d -m 0700 -o %s -g %s /etc/ciocircle /etc/ciocircle/secrets' && mut lib/segvalores.sh $'"$1" "$1"' $'"$1" "$1"'; }
 m299() { mut lib/common.sh $'  [[ -n ${INSTALADOR_TESTE+x} ]] || return 0\n  {' $'  return 0\n  {'; }
-m300() { mut bin/verificar-release $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2 ;;' $'    --gravar-trust) shift ;;'; }
-m301() { mut install.sh $'    --gravar-trust) erro \'a ancora e gravada pelo root com o fingerprint e o sha256 do cosign.pub fornecidos pelo PO (install.sh preparar); o verificar nunca grava a ancora\'; exit 2 ;;' $'    --gravar-trust) shift ;;'; }
+m300() { mut bin/verificar-release $'    *) erro "argumento desconhecido: $1"; exit 2 ;;' $'    --gravar-trust) shift ;;
+    *) erro "argumento desconhecido: $1"; exit 2 ;;'; }
+m301() { mut install.sh $'    *) erro "argumento desconhecido: $1"; exit 2 ;;' $'    --gravar-trust) shift ;;
+    *) erro "argumento desconhecido: $1"; exit 2 ;;'; }
 m302() { mut lib/verify.sh $'if [[ ${TRUST_ESTADO-} == recusada ]]; then motivo=\'a ancora (trust.env) existe mas foi RECUSADA' $'if false; then motivo=\'a ancora (trust.env) existe mas foi RECUSADA'; }
 m303() { mut bin/verificar-release $'if [[ ${TRUST_GUARDADA-0} != 1 ]]; then' $'if false; then'; }
-m304() { mut lib/verify.sh $'  [[ ! -L $arquivo && ( ! -e $arquivo || -f $arquivo ) ]] || { erro \'destino da ancora e link ou nao e arquivo comum: recusado\'; return 1; }\n' $''; }
+m304() { mut lib/ancora.sh $'  [[ ! -L $arquivo && ( ! -e $arquivo || -f $arquivo ) ]] || { erro \'destino da ancora e link ou nao e arquivo comum: recusado\'; return 1; }\n' $''; }
 m305() { mut lib/preflight.sh $'  recusa_xtrace || return 2\n  aviso_teste_servidor\n' $'  aviso_teste_servidor\n'; }
 m306() { mut lib/segvalores.sh $'SEG_ALFABETO_LINHA=\'^[A-Za-z0-9 +/=._:@,<>-]*$\'' $'SEG_ALFABETO_LINHA=\'^[A-Za-z0-9 +/=._:@,<>\\\\-]*$\'' && mut lib/segvalores.sh $'op|opx) [[ $v =~ ^[A-Za-z0-9+/=._-]+$ ]]' $'op|opx) [[ $v =~ ^[A-Za-z0-9+/=._\\\\-]+$ ]]'; }
 m307() { mut lib/segvalores.sh $'SEG_ALFABETO_LINHA=\'^[A-Za-z0-9 +/=._:@,<>-]*$\'' $'SEG_ALFABETO_LINHA=\'^[A-Za-z0-9 +/=._:@,<>?-]*$\'' && mut lib/segvalores.sh $'op|opx) [[ $v =~ ^[A-Za-z0-9+/=._-]+$ ]]' $'op|opx) [[ $v =~ ^[A-Za-z0-9+/=._?-]+$ ]]'; }
@@ -130,12 +142,12 @@ m240() { mut lib/preflight.sh $'[[ $livre -ge 83886080 ]]; then pf_ok' $'true; t
 m241() { mut lib/preflight.sh $'if grep -Eq "[:.]${p}[[:space:]]" <<<"$saida"; then' $'if false; then'; }
 m242() { mut lib/preflight.sh $'if [[ $outros -gt 0 ]]; then' $'if false; then'; }
 m243() { mut lib/segleitura.sh $'  getent passwd -- "$1" >/dev/null 2>&1 ||' $'  true ||'; }
-m244() { mut lib/verify.sh $'if [[ ${info%% *} != "$(trust_uid_ancora)" ]] ||' $'if false ||'; }
-m245() { mut lib/verify.sh $'(( (8#${info#* } & ~8#644) != 0 )); then' $'false; then'; }
-m246() { mut lib/verify.sh $'  [[ -f $f && ! -L $f ]] || return 1\n  exec 6<"$f"' $'  [[ -f $f ]] || return 1\n  exec 6<"$f"'; }
-m247() { mut lib/verify.sh $'if [[ ${INSTALADOR_TESTE-} == 1 && ${INSTALADOR_UID_ANCORA-} =~ ^[0-9]+$ ]]; then' $'if [[ ${INSTALADOR_UID_ANCORA-} =~ ^[0-9]+$ ]]; then'; }
-m248() { mut lib/verify.sh $'  [[ "$(id -u)" == "$(trust_uid_ancora)" ]] || { erro \'gravar a ancora de confianca exige o dono dela (root): rode so este passo como root\'; return 1; }\n' $'  :\n'; }
-m249() { mut lib/verify.sh $'  chmod 644 "$tmp"\n  mv -T' $'  chmod 600 "$tmp"\n  mv -T'; }
+m244() { mut lib/ancora.sh $'if [[ ${info%% *} != "$(trust_uid_ancora)" ]] ||' $'if false ||'; }
+m245() { mut lib/ancora.sh $'(( (8#${info#* } & ~8#644) != 0 )); then' $'false; then'; }
+m246() { mut lib/ancora.sh $'  [[ -f $f && ! -L $f ]] || return 1\n  exec 6<"$f"' $'  [[ -f $f ]] || return 1\n  exec 6<"$f"'; }
+m247() { mut lib/ancora.sh $'if [[ ${INSTALADOR_TESTE-} == 1 && ${INSTALADOR_UID_ANCORA-} =~ ^[0-9]+$ ]]; then' $'if [[ ${INSTALADOR_UID_ANCORA-} =~ ^[0-9]+$ ]]; then'; }
+m248() { mut lib/ancora.sh $'  [[ "$EUID" == "$(trust_uid_ancora)" ]] || { erro \'gravar a ancora de confianca exige o dono dela (root): rode so este passo como root\'; return 1; }\n' $'  :\n'; }
+m249() { mut lib/ancora.sh $'  chmod 644 "$tmp"\n  mv -T' $'  chmod 600 "$tmp"\n  mv -T'; }
 m250() { mut lib/verify.sh $'  trust_conferir_i "$@" || rc=$?\n  exec 8>&- 9<&-\n' $'  trust_conferir_i "$@" || rc=$?\n'; }
 m251() { mut lib/verify.sh $'  trust_conferir_i "$@" || rc=$?\n  exec 8>&- 9<&-\n' $'  trust_conferir_i "$@" && exec 8>&- 9<&- || rc=$?\n'; }
 m252() { mut lib/verify.sh $'  exec 8>&- 9<&-\n  return "$rc"' $'  exec 8>&- 9<&-\n  return 0'; }
@@ -166,16 +178,18 @@ roda M260 $TGV m260; roda M261 $TGV m261; roda M262 $TGV m262; roda M263 $TGV m2
 roda M268 $TG m268; roda M269 $TG m269; roda M270 $TG m270; roda M271 $TG m271
 
 roda M284 $TG m284; roda M285 $TG m285; roda M287 $TGV m287; roda M288 $TGV m288; roda M289 $TGV m289; roda M290 $TGV m290; roda M291 $TGV m291; roda M292 $TGV m292; roda M293 $TGV m293; roda M294 $TGV m294; roda M295 $TGV m295; roda M296 $TGV m296; roda M297 $TGV m297; roda M298 $TPF m298; roda M299 $TPF m299; roda M300 $TAN m300; roda M301 $TAN m301; roda M302 $TAN m302; roda M303 $TAN m303; roda M304 $TAN m304; roda M305 $TPF m305; roda M306 $TGV m306; roda M307 $TGV m307; roda M308 $TGV m308; roda M309 $TA m309
-roda M310 $TAN m310; roda M311 $TAN m311
-roda M312 $TAN m312; roda M313 $TAN m313; roda M314 $TAN m314; roda M315 $TAN m315
+
+
+roda M335 $TAN m335; roda M336 $TAN m336; roda M337 $TAN m337; roda M338 $TAN m338; roda M339 $TAN m339; roda M340 $TAN m340; roda M341 $TAN m341
+roda M342 $TPF m342; roda M343 $THI m343; roda M344 $THI m344; roda M345 $TG m345; roda M346 $TG m346; roda M347 $TAN m347; roda M348 $THI m348; roda M349 $TG m349; roda M350 $TG m350
 roda M316 $TAN m316; roda M317 $TG m317; roda M318 $TG m318; roda M319 $TG m319; roda M320 $TGV m320; roda M321 $TGV m321; roda M322 $TGV m322
 roda M323 $TGV m323; roda M324 $TGV m324; roda M325 $TGV m325; roda M326 $TGV m326
 roda M327 $TG m327; roda M328 $TG m328; roda M329 $TG m329; roda M330 $TG m330; roda M331 $TG m331; roda M332 $TPF m332; roda M333 $TG m333
 roda M334 $THI m334
 roda M280 $THI m280; roda M281 $THI m281; roda M282 $THI m282; roda M283 $TPF m283
 assert_eq "" "${SO_ALVO-}${SO_MUTANTE-}" "contagem OFICIAL: SO_ALVO e SO_MUTANTE (modos de desenvolvimento) nao podem estar definidos"
-assert_eq 118 "$N" "118 mutantes da fatia E executados"
-assert_eq 118 "$MORTOS" "118 mortos"
+assert_eq 128 "$N" "128 mutantes da fatia E executados"
+assert_eq 128 "$MORTOS" "128 mortos"
 assert_eq 0 "$VIVOS" "0 sobreviventes"
 assert_eq 0 "$SEM_ALVO" "0 mutantes sem alvo"
 assert_eq "$ANTES" "$(hash_arvore)" "a arvore real ficou intacta (hash antes = depois)"

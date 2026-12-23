@@ -14,6 +14,36 @@ printf '%s\n' 'if [[ $- == *x* || ${SHELLOPTS-} == *xtrace* || -n ${BASH_XTRACEF
 printf '%s\n' 'lib/segvalores.sh:SEG_ALFABETO_LINHA='\''^[A-Za-z0-9 +/=._:@,<>-]*$'\''' 'lib/segvalores.sh:  for x in "${SEG_PLACEHOLDERS[@]}"; do [[ $m != "$x" ]] || return 0; done' 'lib/segvalores.sh:seg_modelo_url() { printf '\''postgres://%s:%s@%s:5432/%s%s'\'' "$SEG_APP_DB_USER" "$2" "$SEG_DB_HOST" "$SEG_DB_BASE" "$1"; }' 'lib/segvalores.sh:    opmail) [[ $v =~ ^([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)* <[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+>)$ ]] && ! seg_placeholder "$v" ;;' 'lib/segvalores.sh:    opemails) [[ $v =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+(,[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+)*$ ]] && ! seg_placeholder "$v" ;;' 'lib/segvalores.sh:seg_mail_endereco_ok() { [[ ${1-} =~ ^[a-z0-9][a-z0-9._+-]{0,63}@ciocircle\.com\.br$ ]]; }' >"$ARROBAS_PERMITIDAS"
 
 for f in "${ARQS[@]}"; do run bash -n "$f"; assert_rc 0 "bash -n $f"; done
+# conta_compose TEXTO : ocorrencias de "docker [opcoes globais] compose" que NAO sao exatamente "docker compose version". As opcoes sao tokens que comecam com
+# '-' (com valor opcional) e NUNCA contem ; & | (a regex nao atravessa separadores); prosa ("o docker usa o compose") nao casa.
+RE_DC='docker([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?)*[[:space:]]+compose([^[:alnum:]_-]|$)'
+conta_compose() { echo $(( $(grep -oE "$RE_DC" <<<"$1" | wc -l) - $(grep -oE 'docker[[:space:]]+compose[[:space:]]+version([^[:alnum:]_-]|$)' <<<"$1" | wc -l) )); }
+# controles POSITIVOS (a regex pega o furo) e NEGATIVOS (sem falso positivo)
+assert_eq 0 "$(conta_compose 'docker compose version >/dev/null 2>&1')" "controle: docker compose version e permitido"
+assert_eq 1 "$(conta_compose 'docker compose version; docker compose ps')" "controle C-0: ; com duas ocorrencias na linha"
+assert_eq 1 "$(conta_compose 'docker compose version && docker compose ps')" "controle C-0: &&"
+assert_eq 1 "$(conta_compose 'docker compose version || docker compose ps')" "controle C-0: ||"
+assert_eq 1 "$(conta_compose 'docker compose version | docker compose ps')" "controle C-0: pipe"
+assert_eq 1 "$(conta_compose 'docker compose ps')" "controle: outro subcomando"
+assert_eq 1 "$(conta_compose 'docker --context x compose ps')" "controle L-EQ-4: --context x"
+assert_eq 1 "$(conta_compose 'docker --context x --host y compose ps')" "controle L-EQ-7: varias opcoes globais"
+assert_eq 1 "$(conta_compose 'docker --log-level=debug -H unix:///x compose version')" "controle: opcoes globais ate com version fora da lista branca exata"
+assert_eq 2 "$(conta_compose 'docker compose ps; docker --context x compose up')" "controle: duas ocorrencias fora da lista"
+assert_eq 0 "$(conta_compose '# o docker usa o compose do plugin (prosa)')" "sem falso positivo: prosa com as duas palavras"
+assert_eq 0 "$(conta_compose 'erro: plugin compose do docker ausente')" "sem falso positivo: mensagem com a ordem inversa"
+assert_eq 0 "$(conta_compose 'docker pull x; echo compose')" "sem falso positivo: compose em outro comando"
+
+# L-E2T-5: une, com UM espaco, a linha cujo fim e uma barra REAL (barra final nao precedida de outra barra) com a seguinte (espacos iniciais da seguinte descartados)
+juntar_continuacoes() { sed -e ':a' -e '/\(^\|[^\\]\)\\$/{N;s/[[:space:]]*\\\n[[:space:]]*/ /;ta' -e '}' "$1"; }
+conta_arquivo() { conta_compose "$(juntar_continuacoes "$1")"; }
+FIX="$TMPT/continuacao.fix"
+printf 'docker \\\ncompose ps\n' >"$FIX"; assert_eq 1 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (a): docker + continuacao + compose ps e pego"
+printf 'docker --context x \\\ncompose up\n' >"$FIX"; assert_eq 1 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (b): --context x + continuacao e pego"
+printf 'docker pull x \\\necho compose\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (c): sem falso positivo (docker pull + echo compose)"
+printf 'docker \\\n  --context x \\\n  compose ps\n' >"$FIX"; assert_eq 1 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (d): DUAS continuacoes em sequencia (3 linhas) e pego"
+printf 'docker compose \\\nversion\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (e): docker compose + continuacao + version continua permitido"
+printf 'docker compose version \\\necho ok\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (f): docker compose version com continuacao permitida e 0"
+printf 'docker x \\\\\ncompose ps\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (g): barra DUPLA no fim NAO e continuacao"
 for f in "${CODIGO[@]}"; do
   assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_])eval[[:space:]]' "$f")" "$f: sem eval"
   assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_-])(curl|wget)([[:space:]]|$)' "$f")" "$f: sem curl/wget"
@@ -22,8 +52,9 @@ for f in "${CODIGO[@]}"; do
   assert_eq 0 "$(grep -Fxv -f "$XT_PERMITIDAS" "$f" | grep -Ec '(^|[[:space:];])set[[:space:]]+-[a-zA-Z]*x|set[[:space:]]+-o[[:space:]]+xtrace|BASH_XTRACEFD')" "$f: sem xtrace"
   # fatia E: "docker compose version" (so cliente, sem daemon) e permitido no preflight; compose up/pull/etc continuam proibidos
   assert_eq 0 "$(grep -Ec 'docker[[:space:]]+(pull|login|logout|push|build)' "$f")" "$f: nao chama pull/login/logout/push/build"
-  # LISTA BRANCA: o unico "docker compose" permitido e "docker compose version" (qualquer outro subcomando, inclusive cp/kill/rm/ps, falha; L-EQ-4: opcoes globais entre docker e compose, como --context x, tambem contam)
-  assert_eq 0 "$(( $(grep -oE 'docker([[:space:]]+[^[:space:]]+){0,3}[[:space:]]+compose([^[:alnum:]_-]|$)' "$f" | wc -l) - $(grep -oE 'docker[[:space:]]+compose[[:space:]]+version([^[:alnum:]_-]|$)' "$f" | wc -l) ))" "$f: so 'docker compose version' (lista branca)"
+  # LISTA BRANCA: o unico "docker compose" permitido e "docker compose version"; qualquer outro subcomando ou opcoes globais entre docker e compose
+  # (--context x, --host y ...) contam (L-EQ-4/L-EQ-7), por SEGMENTO: a regex nunca atravessa ; & | (C-0, achado da Balanca)
+  assert_eq 0 "$(conta_arquivo "$f")" "$f: so 'docker compose version' (lista branca; continuacoes de linha unidas)"
 done
 # invisiveis em UTF-8 (bytes) em qualquer arquivo versionavel
 INV="$(LC_ALL=C grep -rlP '\xE2\x80[\x8B-\x8F\xA8-\xAE]|\xE2\x81[\xA0-\xA4]|\xEF\xBB\xBF|\xC2\xA0' lib bin test README.md releases .gitignore tlds-reservados.txt trust 2>/dev/null | tr '\n' ' ')"
@@ -37,7 +68,7 @@ HEX="$(grep -rnoE '[0-9a-f]{32,}' lib bin README.md releases tlds-reservados.txt
 assert_eq "" "$HEX" "hex longo so a imagem do cosign por digest"
 # modos no indice/arvore
 for f in install.sh bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/*_test.sh; do assert_eq 1 "$([[ -x $f ]] && echo 1 || echo 0)" "$f executavel"; done
-for f in lib/preflight.sh lib/segleitura.sh lib/segredos.sh lib/segvalores.sh lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh; do assert_eq 0 "$([[ -x $f ]] && echo 1 || echo 0)" "$f NAO executavel (biblioteca)"; done
+for f in lib/preflight.sh lib/segleitura.sh lib/segredos.sh lib/segvalores.sh lib/common.sh lib/input.sh lib/verify.sh lib/ancora.sh lib/preparar.sh test/helpers.sh test/constantes.sh; do assert_eq 0 "$([[ -x $f ]] && echo 1 || echo 0)" "$f NAO executavel (biblioteca)"; done
 # tamanho
 for f in test/*_test.sh; do
   max=300; [[ $f == test/mutantes_test.sh ]] && max=450

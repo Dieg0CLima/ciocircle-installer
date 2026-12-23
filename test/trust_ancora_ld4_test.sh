@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fatia E: (1) trust_ler recusa dono que nao e o da ancora (root), modo > 0644 e link; --gravar-trust so como dono; modo 0644.
+# fatia E: (1) trust_ler recusa dono que nao e o da ancora (root), modo > 0644 e link; trust_gravar (chamado so pelo preparar) so como dono; modo 0644.
 # (2) L-D4: os descritores 8 e 9 da confirmacao sao fechados em TODOS os caminhos (conferido pelo NUMERO) e nenhum filho os herda (ponta a ponta).
 set -uo pipefail
 # shellcheck source=test/helpers.sh
@@ -19,7 +19,7 @@ tl INSTALADOR_UID_ANCORA="$UID_"; assert_rc_diferente_de_zero "em PRODUCAO (sem 
 ln -s "$TMPT/t.env" "$TMPT/elo.env"; run env INSTALADOR_TESTE=1 INSTALADOR_UID_ANCORA="$UID_" bash -c 'source "$1/lib/verify.sh"; trust_ler "$2"' _ "$RAIZ" "$TMPT/elo.env"; assert_rc_diferente_de_zero "link recusado"
 printf 'TRUST_SIGNER_FP=%s\nTRUST_COSIGN_PUB_SHA256=%s\nX=1\n' "$FP1" "$PUBSHA" >"$TMPT/t2.env"; chmod 644 "$TMPT/t2.env"
 run env INSTALADOR_TESTE=1 INSTALADOR_UID_ANCORA="$UID_" bash -c 'source "$1/lib/verify.sh"; trust_ler "$2"' _ "$RAIZ" "$TMPT/t2.env"; assert_rc_diferente_de_zero "linha desconhecida recusada (controle: o resto continua fechado)"
-run env bash -c 'source "$1/lib/verify.sh"; trust_gravar "$2" "$3" "$4"' _ "$RAIZ" "$TMPT/g.env" "$FP1" "$PUBSHA"; assert_rc_diferente_de_zero "--gravar-trust sem uid de root e recusado"; assert_sem_arquivo "$TMPT/g.env" "nada gravado"
+run env bash -c 'source "$1/lib/verify.sh"; trust_gravar "$2" "$3" "$4"' _ "$RAIZ" "$TMPT/g.env" "$FP1" "$PUBSHA"; assert_rc_diferente_de_zero "trust_gravar sem uid de root e recusado"; assert_sem_arquivo "$TMPT/g.env" "nada gravado"
 run env INSTALADOR_TESTE=1 INSTALADOR_UID_ANCORA="$UID_" bash -c 'source "$1/lib/verify.sh"; trust_gravar "$2" "$3" "$4"' _ "$RAIZ" "$TMPT/g.env" "$FP1" "$PUBSHA"; assert_rc 0 "com o dono esperado grava"; assert_eq 644 "$(stat -c %a "$TMPT/g.env")" "gravado 0644"
 
 # ---- L-D4: fd 8 e 9 pelo NUMERO, em cada caminho real de trust_conferir ----

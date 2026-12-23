@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# fatia E (decisao do Maestro): o "verificar" NUNCA grava a ancora. --gravar-trust e ERRO ORIENTADOR (rc 2, no INICIO, antes de git/docker/cosign,
-# sem tocar em arquivo, mesmo como ULTIMO argumento). Sem trust.env a confirmacao DIGITADA continua (compara, segue se bater, falha se nao), nada e
+# fatia E (decisao do Maestro): o "verificar" NUNCA grava a ancora. Na E2 a opcao --gravar-trust SOME: no MEIO da linha e "argumento desconhecido", como
+# ULTIMO argumento e "exige um valor" (rc 2, no INICIO, antes de git/docker/cosign, sem tocar em arquivo). Sem trust.env a confirmacao DIGITADA continua (compara, segue se bater, falha se nao), nada e
 # gravado e o fim avisa em destaque; com trust.env guardado (root 0644) compara sem perguntar e nao avisa.
 set -uo pipefail
 # shellcheck source=test/helpers.sh
@@ -21,14 +21,19 @@ vr() { # TRUST_ENV ENTRADA [EXTRAS...] : bin/verificar-release com stubs; LOG do
 retrato() { (cd "$AREA" && find . -printf '%p %m %y\n' | sort; find . -type f -exec sha256sum {} + | sort) | sha256sum | cut -d' ' -f1; }
 printf '%s\n%s\n' "$FP1" "$PUBSHA" >"$TMPT/dig-ok"
 
-# ---- --gravar-trust: erro orientador no INICIO, sem tocar nada (bin/verificar-release e install.sh, no meio e como ULTIMO argumento) ----
+# ---- --gravar-trust (opcao REMOVIDA na E2): rc 2 no INICIO, sem tocar nada (bin/verificar-release e install.sh, no meio e como ULTIMO argumento) ----
 mkdir -p "$TMPT/saidas"; escreve_trust "$AREA/t-existe.env" "$FP1" "$PUBSHA"; chmod 644 "$AREA/t-existe.env"; ANTES="$(retrato)"
 for te in t-nao.env t-existe.env; do for pos in meio ultimo; do
   if [[ $pos == meio ]]; then EXTRA=(--gravar-trust --slots API_DIGEST); else EXTRA=(--gravar-trust); fi
   vr "$AREA/$te" "$TMPT/dig-ok" "${EXTRA[@]}"
   assert_rc 2 "bin/verificar-release --gravar-trust ($pos, $te): erro de uso (rc 2)"
-  assert_contem "$RUN_OUT" 'install.sh preparar' "($pos) a mensagem orienta: install.sh preparar"
-  assert_nao_contem "$RUN_OUT" 'exige um valor' "($pos) nao e a mensagem de opcao sem valor"
+  if [[ $pos == meio ]]; then
+    assert_contem "$RUN_OUT" 'argumento desconhecido: --gravar-trust' "($pos) a mensagem e 'argumento desconhecido'"
+    assert_nao_contem "$RUN_OUT" 'exige um valor' "($pos) nao e a mensagem de opcao sem valor"
+  else
+    assert_contem "$RUN_OUT" 'a opcao --gravar-trust exige um valor' "($pos) a mensagem e 'exige um valor' (a checagem de valor vem antes do case)"
+    assert_nao_contem "$RUN_OUT" 'argumento desconhecido' "($pos) nao e a mensagem de argumento desconhecido"
+  fi
   assert_nao_contem "$RUN_OUT" "$FP1" "($pos) nao ecoa o fingerprint"
   assert_eq "" "$(cat "$LOG")" "($pos) log do stub docker VAZIO: recusou antes de git/cosign/docker"
   [[ $te != t-nao.env ]] || assert_sem_arquivo "$AREA/t-nao.env" "($pos) o trust.env nao foi criado"
@@ -36,8 +41,13 @@ for te in t-nao.env t-existe.env; do for pos in meio ultimo; do
 done; done
 assert_eq "$ANTES" "$(retrato)" "retrato (lista+modo+hash) da area igual antes e depois das recusas, com --trust-env existente E ausente (a saida do vr fica fora da area)"
 run iso env INSTALADOR_TESTE=1 bash "$RAIZ/install.sh" verificar --tag v1.0.0 --perfil hml --repo "$R" --gravar-trust
-assert_rc 2 "install.sh verificar --gravar-trust (ultimo argumento): erro de uso"; assert_contem "$RUN_OUT" 'install.sh preparar' "install.sh tambem orienta"
-assert_nao_contem "$RUN_OUT" 'exige um valor' "install.sh: nao e 'exige um valor'"
+assert_rc 2 "install.sh verificar --gravar-trust (ultimo argumento): erro de uso"; assert_contem "$RUN_OUT" 'a opcao --gravar-trust exige um valor' "install.sh (ultimo): 'exige um valor'"
+assert_nao_contem "$RUN_OUT" "$FP1" "install.sh (ultimo): nao ecoa o fingerprint"
+run iso env INSTALADOR_TESTE=1 bash "$RAIZ/install.sh" verificar --tag v1.0.0 --perfil hml --repo "$R" --gravar-trust --slots API_DIGEST
+assert_rc 2 "install.sh verificar --gravar-trust (meio): erro de uso"; assert_contem "$RUN_OUT" 'argumento desconhecido: --gravar-trust' "install.sh (meio): 'argumento desconhecido'"
+assert_nao_contem "$RUN_OUT" 'exige um valor' "install.sh (meio): nao e 'exige um valor'"
+assert_nao_contem "$RUN_OUT" "$FP1" "install.sh (meio): nao ecoa o fingerprint"
+assert_eq "$ANTES" "$(retrato)" "retrato da area igual depois dos casos do install.sh (nada tocado)"
 run iso env INSTALADOR_TESTE=1 bash "$RAIZ/install.sh" ajuda; assert_nao_contem "$RUN_OUT" 'gravar-trust' "o uso nao anuncia mais --gravar-trust"
 
 # ---- sem trust.env: a confirmacao DIGITADA compara; bate = segue; nao bate = falha; NADA e gravado; o fim avisa em destaque ----
@@ -68,5 +78,6 @@ assert_eq 1 "$(find "$G" -mindepth 1 | wc -l)" "sem temporario residual"
 run env INSTALADOR_TESTE=1 INSTALADOR_UID_ANCORA="$UID_" bash -c 'source "$1/lib/verify.sh"; declare -f trust_gravar' _ "$RAIZ"; assert_contem "$RUN_OUT" 'mv -T' "gravacao atomica (mv -T)"; assert_contem "$RUN_OUT" 'chmod 644' "modo 0644"
 UIDX=4242 gr "$G/b.env" "$FP1" "$PUBSHA"; assert_rc_diferente_de_zero "quem nao e o dono da ancora e recusado"; assert_sem_arquivo "$G/b.env" "nada gravado"
 ln -s "$G/a.env" "$G/elo.env"; gr "$G/elo.env" "$FP1" "$PUBSHA"; assert_rc_diferente_de_zero "destino que e LINK e recusado"; assert_eq "$FP1" "$(grep -m1 '^TRUST_SIGNER_FP=' "$G/a.env" | cut -d= -f2)" "o alvo do link nao foi tocado"
+assert_contem "$RUN_OUT" 'link ou nao e arquivo comum' "destino link: recusa pela checagem EXPLICITA (o mv -n varia entre versoes do coreutils)"
 mkdir "$G/dir.env"; gr "$G/dir.env" "$FP1" "$PUBSHA"; assert_rc_diferente_de_zero "destino diretorio e recusado"
 resumo

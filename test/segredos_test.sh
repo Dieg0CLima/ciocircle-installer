@@ -92,6 +92,9 @@ for n in 2 4; do
   assert_eq 0 "$(find "$SD" -mindepth 1 | wc -l)" "mv #$n falho: arquivos criados nesta execucao REMOVIDOS e nenhum temporario"
   assert_contem "$RUN_OUT" 'FALHA ao gravar' "diz qual arquivo faltou"
 done
+# S-E2P-3 (item 7): falha SEM alheio emite 'FALHA ao gravar' e NAO acusa PRESERVADO (uma asserção composta: positivo e negativo)
+limpa; mv_falha 2; seg INSTALADOR_FERRAMENTAS="$FER"
+assert_eq 1 "$([[ $RUN_OUT == *'FALHA ao gravar'* && $RUN_OUT != *PRESERVADO* ]] && echo 1 || echo 0)" "S-E2P-3: falha sem alheio diz FALHA ao gravar e NAO acusa PRESERVADO"
 # arquivo que ja existia nao e tocado quando outro mv falha: so existe o sem-conjunto (misto) -> recusa antes; aqui, preexistente criado no meio
 limpa; mv_falha 3; seg INSTALADOR_FERRAMENTAS="$FER"; assert_eq 0 "$(find "$SD" -mindepth 1 | wc -l)" "mv #3 falho: limpo"
 rm -f "$FER/mv"; mk_stub mv
@@ -144,6 +147,7 @@ for SIG in INT TERM HUP; do
   run sinal_no_meio "$SIG"
   assert_contem "$RUN_OUT" 'marca=1' "$SIG: o processo chegou ao meio da escrita (temporarios existiam)"
   assert_contem "$RUN_OUT" 'interrompido' "$SIG: mensagem de limpeza, sem valor"
+  assert_nao_contem "$RUN_OUT" 'PRESERVADO' "$SIG: S-E2P-3: nada foi preservado, a mensagem nao acusa PRESERVADO"
   assert_eq 0 "$(find "$SD" -mindepth 1 | wc -l)" "$SIG: nenhum temporario nem arquivo restou"
 done
 # controle positivo: SEM o trap (mutante), o mesmo cenario deixa o temporario (provado no mutante M284)
@@ -211,5 +215,41 @@ limpa
 # L-V2-2: o arquivo e registrado para a limpeza ANTES do mv (ordem no codigo)
 LR="$(grep -n '^      SEG_LIMPAR_MOV+=' "$RAIZ/lib/segredos.sh" | head -1 | cut -d: -f1)"; LM="$(grep -n '^      if ! mv -T -n --' "$RAIZ/lib/segredos.sh" | head -1 | cut -d: -f1)"
 assert_eq 1 "$([[ -n $LR && -n $LM && $LR -lt $LM ]] && echo 1 || echo 0)" "registro da limpeza vem ANTES do mv"
+
+# ---- S-6 e L-EQ-8 (E2, L-12 D-1/D-2): arquivo ALHEIO que surge no meio do mv SOBREVIVE a limpeza; interrupcao logo apos o mv nao deixa orfao ----
+# stub de mv na N-esima chamada: MODO alheio = cria o destino alheio (conteudo ALHEIO) e sai 0 SEM mover (o que o mv -n faz); alheio+sinal = idem e manda TERM ao pai;
+# sinal = faz o mv de verdade e manda TERM ao pai (interrupcao entre o mv e o registro)
+mv_modo() { # MODO N
+  printf '#!/bin/bash\nn=$(cat "%s/mvn" 2>/dev/null || echo 0); n=$((n+1)); echo $n >"%s/mvn"\nif [[ $n == %s ]]; then\n  case %s in\n    alheio|alheio_sinal) for d; do :; done; printf ALHEIO >"$d"; chmod 640 "$d"; [[ %s == alheio_sinal ]] && kill -TERM $PPID; exit 0 ;;\n    link) for d; do :; done; t=${@: -2:1}; ln -s "$t" "$d"; exit 0 ;;\n    sinal) /usr/bin/mv "$@"; kill -TERM $PPID; exit 0 ;;\n  esac\nfi\nexec /usr/bin/mv "$@"\n' "$TMPT" "$TMPT" "$2" "$1" "$1" >"$FER/mv"; chmod 755 "$FER/mv"; rm -f "$TMPT/mvn"
+}
+NOME_ALHEIO=(x api.env db.env garage.env)
+for n in 1 3; do
+  limpa; mv_modo alheio $n; seg INSTALADOR_FERRAMENTAS="$FER"; assert_rc_diferente_de_zero "S-6: mv #$n encontra destino alheio: falha"
+  assert_eq 1 "$(find "$SD" -mindepth 1 | wc -l)" "S-6 (falha #$n): so o arquivo ALHEIO resta (o criado nesta execucao foi removido, o alheio nao)"
+  assert_eq "$(printf ALHEIO | sha256sum | cut -d' ' -f1) 640 $USR" "$(sha256sum "$SD"/*.env | cut -d' ' -f1) $(stat -c '%a %U' "$SD"/*.env)" "S-6 (falha #$n): o arquivo alheio esta INTACTO (sha256, modo 0640 e dono)"
+  SUF="${RUN_OUT#*PRESERVADO}"
+  assert_contem "$RUN_OUT" 'PRESERVADO' "S-E2P-3 (falha #$n): a mensagem acusa PRESERVADO"
+  assert_contem "$SUF" "${NOME_ALHEIO[$n]}" "S-E2P-3 (falha #$n): o sufixo diz o NOME esperado do alheio (${NOME_ALHEIO[$n]})"
+  assert_nao_contem "$RUN_OUT" 'ALHEIO' "S-E2P-3 (falha #$n): o conteudo ALHEIO nao aparece na saida (so nomes)"
+  if [[ $n == 3 ]]; then assert_nao_contem "$SUF" 'api.env' "S-E2P-3 (n=3): api.env (limpo) NAO esta no PRESERVADO"; assert_nao_contem "$SUF" 'db.env' "S-E2P-3 (n=3): db.env (limpo) NAO esta no PRESERVADO"; fi
+done
+limpa; mv_modo alheio_sinal 2; seg INSTALADOR_FERRAMENTAS="$FER"; assert_rc 130 "S-6: sinal com destino alheio: interrompido (130)"
+SUF="${RUN_OUT#*PRESERVADO}"; assert_contem "$RUN_OUT" 'PRESERVADO' "S-E2P-3 (sinal): acusa PRESERVADO"; assert_contem "$SUF" 'db.env' "S-E2P-3 (sinal): o sufixo diz o NOME do alheio (db.env)"; assert_nao_contem "$RUN_OUT" 'ALHEIO' "S-E2P-3 (sinal): o conteudo ALHEIO nao aparece"; assert_nao_contem "$SUF" 'api.env' "S-E2P-3 (sinal): api.env (limpo) NAO esta no PRESERVADO"
+assert_eq 1 "$(find "$SD" -mindepth 1 | wc -l)" "S-6 (sinal): so o ALHEIO resta"; assert_eq "$(printf ALHEIO | sha256sum | cut -d' ' -f1) 640 $USR" "$(sha256sum "$SD"/*.env | cut -d' ' -f1) $(stat -c '%a %U' "$SD"/*.env)" "S-6 (sinal): o alheio esta INTACTO (sha256, modo 0640 e dono)"
+# destino alheio que e um LINK para o nosso temporario (stat -L daria o mesmo inode): o link SOBREVIVE (nao e arquivo regular nosso)
+limpa; mv_modo link 1; seg INSTALADOR_FERRAMENTAS="$FER"; assert_rc_diferente_de_zero "S-6: destino alheio e um link: falha"
+assert_contem "$RUN_OUT" 'PRESERVADO' "S-E2P-3 (link): acusa PRESERVADO"; assert_contem "${RUN_OUT#*PRESERVADO}" 'api.env' "S-E2P-3 (link): o sufixo diz o NOME do link (api.env)"
+assert_eq 1 "$(find "$SD" -mindepth 1 -type l | wc -l)" "S-6 (link): o LINK alheio sobreviveu"
+limpa; mv_modo sinal 2; seg INSTALADOR_FERRAMENTAS="$FER"; assert_rc 130 "L-EQ-8: sinal logo apos o mv #2: interrompido (130)"
+assert_nao_contem "$RUN_OUT" 'PRESERVADO' "S-E2P-3 (L-EQ-8): nada preservado, nao acusa PRESERVADO"
+assert_eq 0 "$(find "$SD" -mindepth 1 | wc -l)" "L-EQ-8 (comportamental): o arquivo movido ANTES do registro nao fica orfao (nada resta)"
+rm -f "$FER/mv"; mk_stub mv; limpa
+
+# stat que FALHA no destino durante a limpeza = nao e provado que e nosso = NAO apaga (o 1o arquivo criado por esta execucao fica; o temporario do que falhou some)
+printf '#!/bin/bash\nif [[ $2 == %%i ]] && [[ $(basename "${@: -1}") != .* ]]; then exit 1; fi\nexec /usr/bin/stat "$@"\n' >"$FER/stat"; chmod 755 "$FER/stat"
+limpa; mv_falha 2; seg INSTALADOR_FERRAMENTAS="$FER"; assert_rc_diferente_de_zero "S-6: mv #2 falha com o stat do destino falhando"
+SUF="${RUN_OUT#*PRESERVADO}"; assert_contem "$RUN_OUT" 'PRESERVADO' "S-E2P-3 (stat falha): acusa PRESERVADO"; assert_contem "$SUF" 'api.env' "S-E2P-3 (stat falha): o sufixo diz o NOME do 1o arquivo (api.env)"; assert_nao_contem "$SUF" 'db.env' "S-E2P-3 (stat falha): db.env (o que falhou, sem destino) NAO esta no PRESERVADO"
+assert_eq 1 "$(find "$SD" -mindepth 1 | wc -l)" "S-6 (stat falha): NAO apagou o que nao pode provar (resta so o 1o arquivo, sem temporarios)"
+rm -f "$FER/stat"; mk_stub stat; rm -f "$FER/mv"; mk_stub mv
 
 resumo
