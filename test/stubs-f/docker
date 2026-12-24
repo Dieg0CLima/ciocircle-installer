@@ -1,0 +1,56 @@
+#!/bin/bash
+# Stub ESTRITO do docker da janela (F1). Grava a chamada (config, contexto, subcomando), o ambiente que recebeu e o PATH; so builtins e /usr/bin absoluto
+# (a janela da ao cliente um PATH sem nada alem dele). Qualquer forma imprevista FALHA. O login so aceita o token pela ENTRADA PADRAO.
+LOG=${STUB_LOG:?}
+if [[ ${1-} == --context && ${2-} == default && ${3-} == run ]]; then   # o cosign-conteiner do verify_slot (nao leva --config: a credencial entra so pelo -v)
+  { printf 'chamada sub=run-cosign\n'; for n in $(compgen -A export); do case $n in DOCKER_*) printf 'ambiente-vazou %s\n' "$n" ;; esac; done
+    for a in "$@"; do case $a in *:/root/.docker:ro) printf 'cosign-mount %s\n' "$a" ;; esac; done; } >>"${STUB_LOG:?}"
+  exit 0
+fi
+[[ ${1-} == --config && -n ${2-} && ${3-} == --context && ${4-} == default ]] || { echo "stub docker: forma imprevista: $1 $3" >&2; echo "FORMA-IMPREVISTA" >>"$LOG"; exit 98; }
+cfg=$2; sub=$5
+shift 5
+{
+  printf 'chamada sub=%s cfg=%s\n' "$sub" "$cfg"
+  for n in $(compgen -A export); do case $n in DOCKER_*|COMPOSE_*|INSTALADOR_*|TRUST_*) printf 'ambiente-vazou %s\n' "$n" ;; esac; done
+  printf 'path %s\n' "$PATH"
+  printf 'args %s %s\n' "$sub" "$*"
+} >>"$LOG"
+case $sub in
+  login)
+    IFS= read -r tok
+    if h=$(type -P docker-credential-fake); then "$h"; fi   # o cliente real escolheria um ajudante achado no PATH
+    if [[ ${STUB_ECO-} == 1 ]]; then echo "eco: $tok" >&2; fi
+    IFS= read -r esperado <"${STUB_TOKEN_ARQ:?}"
+    if [[ $tok == "$esperado" ]]; then echo 'login-token-confere' >>"$LOG"; else echo 'login-token-diferente' >>"$LOG"; fi
+    [[ ${STUB_LOGIN_FALHA-} != 1 ]] || exit 1
+    if [[ ${STUB_CREDSTORE-} == 1 ]]; then
+      printf '{"auths":{"ghcr.io":{"auth":"eA=="}},"credsStore":"fake"}\n' >"$cfg/config.json"
+    else
+      printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$(printf 'conta:%s' "$tok" | /usr/bin/base64 -w0)" >"$cfg/config.json"
+    fi
+    [[ -z ${STUB_EXTRA-} ]] || : >"$cfg/extra.txt"
+    ;;
+  pull)
+    ref=$1
+    if [[ ${STUB_PAUSA-} == pullsurdo ]]; then : >"${STUB_PRONTO:?}"; trap '' TERM; /usr/bin/sleep 12; exit 0; fi
+    if [[ ${STUB_PAUSA-} == pull ]]; then : >"${STUB_PRONTO:?}"; exec /usr/bin/sleep 12; fi
+    [[ -z ${STUB_PULL_FALHA-} || $ref != *"$STUB_PULL_FALHA"* ]] || exit 1
+    ;;
+  logout)
+    [[ ${STUB_LOGOUT_FALHA-} != 1 ]] || exit 1
+    ;;
+  image)
+    [[ ${1-} == inspect ]] || exit 97
+    ref=${@: -1}
+    case ${STUB_INSPECT-} in
+      vazio) ;;
+      outro) printf 'ghcr.io/outro/ns@sha256:%064d\n' 9 ;;
+      trunc) printf '%s\n' "${ref:0:${#ref}-5}" ;;
+      prefixo) printf '%s-extra\n' "$ref" ;;
+      *) printf 'ghcr.io/x/y@sha256:%064d\n%s\n' 5 "$ref" ;;
+    esac
+    ;;
+  *) echo "stub docker: subcomando inesperado: $sub" >&2; exit 97 ;;
+esac
+exit 0

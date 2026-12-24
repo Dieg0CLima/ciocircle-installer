@@ -26,7 +26,7 @@ done
 for f in lib/ancora.sh lib/preparar.sh lib/preflight.sh lib/segleitura.sh lib/segredos.sh lib/segvalores.sh lib/common.sh lib/input.sh lib/verify.sh test/helpers.sh test/constantes.sh trust/allowed_signers trust/cosign.pub tlds-reservados.txt releases/revogados.txt README.md .gitignore; do
   assert_eq 100644 "$(modo "$TMPT/ls.txt" "$f")" "$f no patch: 100644"
 done
-assert_eq 49 "$(wc -l <"$TMPT/ls.txt" | tr -d " ")" "o patch leva os 49 arquivos (42 da E + 2 libs novas: ancora.sh e preparar.sh + 4 testes novos da E2 + particao_testes_test.sh; nada removido)"
+assert_eq 60 "$(wc -l <"$TMPT/ls.txt" | tr -d " ")" "o patch leva os 60 arquivos (49 da E2 e do v6 + 11 da F1: lib/entradas.sh, lib/janela.sh, test/helpers_f.sh, test/entradas_test.sh, test/janela_test.sh, test/janela_sinais_test.sh, test/janela_remocao_test.sh, test/f1_modos_test.sh, test/mutantes_f1_test.sh, test/stubs-f/docker, test/stubs-f/docker-credential-fake; nada removido)"
 
 # CONTROLE: se um script perde o bit de execucao, o teste de modos ve 100644 (o teste nao e cego)
 cp -a "$RAIZ" "$TMPT/ctl"; chmod -x "$TMPT/ctl/bin/verificar-release"

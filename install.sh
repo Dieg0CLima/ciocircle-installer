@@ -128,10 +128,14 @@ uso: bash install.sh preflight [--perfil hml|prod] [--usuario-app NOME] [--segre
      bash install.sh preparar   (como root, UMA vez; ver README: env -i /bin/bash -p /caminho/install.sh preparar)
      bash install.sh verificar --tag vN.N.N --perfil hml|prod --namespace NS --docker-config DIR --saida DIR
                                [--repo DIR] [--trust-env ARQ]
+     bash install.sh entradas  --tag vN.N.N --perfil hml|prod --namespace NS --conta CONTA --saida DIR   (so confere; nao grava nada)
+     bash install.sh janela    --tag vN.N.N --perfil hml|prod --namespace NS --conta CONTA --saida DIR   (como ciocircle, num terminal)
   preflight  confere o servidor (SO leitura: usuario, sistema, ferramentas, portas, diretorio de segredos); nao escreve nada
   preparar   cria o usuario ciocircle, as pastas e a ancora de confianca (root, uma vez, digitando os valores do PO)
   segredos   cria os arquivos de segredo que FALTAM (nunca sobrescreve) como o usuario da aplicacao; 0600 em diretorio 0700
   verificar  confere a tag assinada, os digests e as assinaturas das imagens; grava verificado.env em --saida (diretorio NOVO, 0700)
+  entradas   confere as entradas da instalacao (tag, perfil, namespace, conta, saida); nao le o token e nao escreve
+  janela     abre a janela de credencial: login (token digitado), verificacao da release, download por digest e logout; apaga a credencial
   ajuda      mostra esta mensagem
 Clone o repositorio NA TAG de release e rode a partir dele (git fetch --tags antes; clone raso nao vale).
 USO
@@ -148,6 +152,13 @@ case $SUBCOMANDO in
     # shellcheck source=lib/segredos.sh
     source "$AQUI/lib/segredos.sh"
     if [[ $SUBCOMANDO == preflight ]]; then servidor_preflight "$@"; else servidor_segredos "$@"; fi
+    exit $?
+    ;;
+  entradas|janela)
+    shift
+    # shellcheck source=lib/janela.sh
+    source "$AQUI/lib/janela.sh"
+    if [[ $SUBCOMANDO == entradas ]]; then ENT_AQUI=$AQUI servidor_entradas "$@"; else servidor_janela "$@"; fi
     exit $?
     ;;
   *) erro "subcomando desconhecido ou ausente (use: verificar | ajuda)"; uso >&2; exit 2 ;;

@@ -44,6 +44,7 @@ printf 'docker \\\n  --context x \\\n  compose ps\n' >"$FIX"; assert_eq 1 "$(con
 printf 'docker compose \\\nversion\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (e): docker compose + continuacao + version continua permitido"
 printf 'docker compose version \\\necho ok\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (f): docker compose version com continuacao permitida e 0"
 printf 'docker x \\\\\ncompose ps\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX")" "controle L-E2T-5 (g): barra DUPLA no fim NAO e continuacao"
+assert_arquivo lib/janela.sh "a F1 existe: lib/janela.sh (renomear a janela deixaria a guarda muda)"
 for f in "${CODIGO[@]}"; do
   assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_])eval[[:space:]]' "$f")" "$f: sem eval"
   assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_-])(curl|wget)([[:space:]]|$)' "$f")" "$f: sem curl/wget"
@@ -52,6 +53,18 @@ for f in "${CODIGO[@]}"; do
   assert_eq 0 "$(grep -Fxv -f "$XT_PERMITIDAS" "$f" | grep -Ec '(^|[[:space:];])set[[:space:]]+-[a-zA-Z]*x|set[[:space:]]+-o[[:space:]]+xtrace|BASH_XTRACEFD')" "$f: sem xtrace"
   # fatia E: "docker compose version" (so cliente, sem daemon) e permitido no preflight; compose up/pull/etc continuam proibidos
   assert_eq 0 "$(grep -Ec 'docker[[:space:]]+(pull|login|logout|push|build)' "$f")" "$f: nao chama pull/login/logout/push/build"
+  # F1: o cliente docker so e chamado por lib/janela.sh, pela porta unica (jdocker/jcmd), com subcomando LITERAL (login, logout, pull, image inspect)
+  if [[ $f == lib/janela.sh ]]; then
+    JCH="$(grep -Ev '^[[:space:]]*#|^(jdocker|jcmd)\(\)' "$f" | grep -oE '(^|[^[:alnum:]_])(jdocker|jcmd)[[:space:]]+[^[:space:](]' | wc -l | tr -d ' ')"
+    JLIT="$(grep -Ev '^[[:space:]]*#|^(jdocker|jcmd)\(\)' "$f" | grep -oE '(^|[^[:alnum:]_])(jdocker|jcmd)[[:space:]]+"\$[A-Z_]+"[[:space:]]+(login|logout|pull|image[[:space:]]+inspect)([[:space:]]|$)' | wc -l | tr -d ' ')"
+    assert_eq 4 "$JLIT" "$f: 4 OCORRENCIAS de chamada ao cliente, todas com subcomando LITERAL (login, logout, pull, image inspect)"
+    assert_eq "$JLIT" "$JCH" "$f: nenhuma ocorrencia com subcomando em variavel, concatenado ou fora da lista (nem dois verbos na mesma linha)"
+    assert_eq 1 "$(grep -c '^jdocker()' "$f")" "$f: uma unica definicao de jdocker"
+    assert_eq 1 "$(grep -c '^jcmd()' "$f")" "$f: uma unica definicao de jcmd"
+    assert_eq 1 "$(grep -c 'JAN_BIN/docker" --config' "$f")" "$f: o cliente e executado em um unico lugar (porta unica)"
+  else
+    assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_])(jdocker|jcmd)([[:space:]]|\(|$)' "$f")" "$f: nao usa a porta do cliente docker (so lib/janela.sh pode)"
+  fi
   # LISTA BRANCA: o unico "docker compose" permitido e "docker compose version"; qualquer outro subcomando ou opcoes globais entre docker e compose
   # (--context x, --host y ...) contam (L-EQ-4/L-EQ-7), por SEGMENTO: a regex nunca atravessa ; & | (C-0, achado da Balanca)
   assert_eq 0 "$(conta_arquivo "$f")" "$f: so 'docker compose version' (lista branca; continuacoes de linha unidas)"
