@@ -12,6 +12,7 @@ PREP_USUARIO=ciocircle
 PREP_ETC=/etc/ciocircle
 PREP_SRV=/srv/ciocircle
 PREP_NOLOGIN=/usr/sbin/nologin
+PREP_TRAVA=/run/ciocircle-preparar.lock # CORR-ENS-1: nunca /tmp nem /run/lock
 PREP_RAIZ_UID=0
 PREP_DIF=()
 PREP_CRIADOS=()
@@ -26,6 +27,9 @@ prep_ganchos() {
   [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && ${INSTALADOR_FERRAMENTAS-} == /* ]] && PATH="$INSTALADOR_FERRAMENTAS:$PATH"
   # a confirmacao digitada de teste vem por arquivo (nomes proprios do preparar; o ambiente reexecutado so carrega INSTALADOR_*)
   [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_TRUST_ENTRADA-} ]] && { TRUST_ENTRADA=$INSTALADOR_TRUST_ENTRADA; TRUST_SAIDA=${INSTALADOR_TRUST_SAIDA:-/dev/null}; }
+  # em teste a trava fica ao lado do prefixo do /etc falso (nunca em /run, que o usuario de teste nao grava); o gancho explicito vence
+  [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_PREFIXO_ETC-} ]] && PREP_TRAVA="$(dirname "$INSTALADOR_PREFIXO_ETC")/ciocircle-preparar.lock"
+  [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_PREPARAR_TRAVA-} ]] && PREP_TRAVA=$INSTALADOR_PREPARAR_TRAVA
   export PATH
   return 0
 }
@@ -89,6 +93,62 @@ prep_clone_ok() {
   return "$ok"
 }
 
+# ---- CORR-ENS-1: trava de instancia unica e reconferencia final ----
+# prep_ext CMD... : roda um comando externo SEM herdar o fd 7 da trava (um filho de fundo nao pode segurar a trava depois da morte do preparar)
+prep_ext() { "$@" 7>&-; }
+
+# prep_trava : 0 = trava tomada (fd 7); 1 = recusa. Sem escrever nada e sem pedir digitacao. A trava e do DESCRITOR: a morte do processo (ate SIGKILL) a solta.
+prep_trava() {
+  local lock=$PREP_TRAVA velho info rc
+  command -v flock >/dev/null 2>&1 || { erro 'o preparar exige o comando flock (util-linux)'; return 1; }
+  if [[ -L $lock ]] || { [[ -e $lock ]] && [[ ! -f $lock ]]; }; then erro 'a trava do preparar nao e um arquivo comum (link ou outro tipo): o operador confere'; return 1; fi
+  velho="$(umask)"; umask 077
+  exec 7>>"$lock" || { umask "$velho"; erro 'nao consegui abrir a trava do preparar'; return 1; }
+  umask "$velho"
+  info="$(stat -L -c '%u %a' /proc/self/fd/7 2>/dev/null)" || { exec 7>&-; erro 'nao consegui conferir a trava do preparar'; return 1; }
+  if [[ $info != "$PREP_RAIZ_UID 600" ]]; then exec 7>&-; erro 'a trava do preparar tem dono ou modo diferentes do esperado: o operador confere'; return 1; fi
+  rc=0; flock -n -E 75 7 || rc=$?
+  if (( rc == 75 )); then exec 7>&-; erro 'outro preparar esta em andamento (pode estar aguardando digitacao; Ctrl-C ou fechar o terminal o solta): rode uma instancia por vez'; return 1; fi
+  if (( rc != 0 )); then exec 7>&-; erro 'falha ao travar o preparar'; return 1; fi
+  return 0
+}
+prep_destrava() { exec 7>&-; }
+
+# prep_alto MENSAGEM : ERRO ALTO da reconferencia (nunca imprime valor digitado nem caminho de gancho)
+prep_alto() { erro "ERRO ALTO: $1: NAO use esta maquina ate corrigir; o operador decide (chown manual ou apagar e refazer)"; }
+
+# prep_reconferir : depois da escrita e tambem quando "tudo ja estava igual": dono/grupo/modo em NUMEROS dos 7 diretorios e do trust.env, e duplicata por ENUMERACAO
+prep_reconferir() {
+  local linha uid gid gid_root c dono grupo modo esperado real trust="$PREP_ETC/trust.env" nome u g n_nome=0 n_uid=0 n_gnome=0 n_gid=0 pw gr
+  linha="$(prep_ext getent passwd "$PREP_USUARIO" 2>/dev/null)" || { prep_alto "o usuario $PREP_USUARIO nao existe depois da escrita"; return 1; }
+  IFS=: read -r _ _ uid gid _ <<<"$linha"
+  [[ $uid =~ ^[0-9]+$ && $gid =~ ^[0-9]+$ ]] || { prep_alto "uid ou gid de $PREP_USUARIO ilegivel"; return 1; }
+  linha="$(prep_ext getent group root 2>/dev/null)" || { prep_alto "o grupo root nao foi lido"; return 1; }
+  IFS=: read -r _ _ gid_root _ <<<"$linha"
+  [[ $gid_root =~ ^[0-9]+$ ]] || { prep_alto "gid do grupo root ilegivel"; return 1; }
+  pw="$(prep_ext getent passwd 2>/dev/null)"; gr="$(prep_ext getent group 2>/dev/null)"
+  while IFS=: read -r nome _ u _; do
+    [[ -n $nome ]] || continue
+    [[ $nome == "$PREP_USUARIO" ]] && n_nome=$((n_nome + 1))
+    [[ $u == "$uid" ]] && n_uid=$((n_uid + 1))
+  done <<<"$pw"
+  while IFS=: read -r nome _ g _; do
+    [[ -n $nome ]] || continue
+    [[ $nome == "$PREP_USUARIO" ]] && n_gnome=$((n_gnome + 1))
+    [[ $g == "$gid" ]] && n_gid=$((n_gid + 1))
+  done <<<"$gr"
+  if (( n_nome > 1 || n_uid > 1 || n_gnome > 1 || n_gid > 1 )); then prep_alto "usuario ou grupo $PREP_USUARIO duplicado ou com uid/gid compartilhado"; return 1; fi
+  while IFS='|' read -r c dono grupo modo; do
+    if [[ $dono == root ]]; then esperado="$PREP_RAIZ_UID:$gid_root $modo"; else esperado="$uid:$gid $modo"; fi
+    real="$(prep_ext stat -c '%u:%g %a' -- "$c" 2>/dev/null)" || { prep_alto "$c ilegivel na reconferencia"; return 1; }
+    [[ $real == "$esperado" ]] || { prep_alto "$c com dono, grupo ou modo diferentes do esperado na reconferencia"; return 1; }
+  done < <(prep_dir_tabela)
+  if [[ -L $trust ]] || [[ ! -f $trust ]]; then prep_alto "$trust nao e um arquivo comum na reconferencia"; return 1; fi
+  real="$(prep_ext stat -c '%u %a' -- "$trust" 2>/dev/null)" || { prep_alto "$trust ilegivel na reconferencia"; return 1; }
+  [[ $real == "$PREP_RAIZ_UID 644" ]] || { prep_alto "$trust com dono ou modo diferentes do esperado na reconferencia"; return 1; }
+  return 0
+}
+
 # ---- fase A: leitura ----
 prep_estado_usuario() {
   local linha uid gid home shell nome_grupo g sup=()
@@ -119,11 +179,16 @@ prep_estado_sistema() {
 
 # prep_estado_dir CAMINHO DONO GRUPO MODO : 0 = igual, 2 = ausente, 1 = diferente (registra a acao)
 prep_estado_dir() {
-  local c=$1 dono=$2 grupo=$3 modo=$4 info pai
+  local c=$1 dono=$2 grupo=$3 modo=$4 info pai o_dono o_grupo
   if [[ -L $c ]]; then prep_dif "$c e um LINK: o operador o remove e confere antes de rodar de novo"; return 1; fi
   if [[ ! -e $c ]]; then return 2; fi
   if [[ ! -d $c ]]; then prep_dif "$c existe e NAO e diretorio: o operador o remove ou move e confere"; return 1; fi
   info="$(stat -c '%U %G %a' -- "$c" 2>/dev/null)" || { prep_dif "$c ilegivel"; return 1; }
+  # CORR-ENS-1 (B-CE-1): o %U/%G do stat do GNU coreutils imprime UNKNOWN quando o uid/gid nao tem entrada no passwd/group (getpwuid/getgrgid falham; provado
+  # com o stat REAL em userns, ver preparar_trava_test.sh); um numero puro tambem e aceito como orfao (outras implementacoes). Dono orfao: o operador corrige ANTES de criar outro usuario
+  read -r o_dono o_grupo _ <<<"$info"
+  if [[ $o_dono == UNKNOWN || $o_dono =~ ^[0-9]+$ ]]; then prep_dif "$c tem dono orfao (uid $o_dono sem usuario): o operador decide (chown manual ou apagar e refazer) e corrige o uid orfao ANTES de criar outro usuario"; return 1; fi
+  if [[ $o_grupo == UNKNOWN || $o_grupo =~ ^[0-9]+$ ]]; then prep_dif "$c tem grupo orfao (gid $o_grupo sem grupo): o operador decide (chown manual ou apagar e refazer) e corrige o gid orfao ANTES de criar outro usuario"; return 1; fi
   if [[ $info != "$dono $grupo $modo" ]]; then
     prep_dif "$c com dono, grupo ou modo diferentes do esperado ($dono:$grupo, modo 0$modo): o operador confere e corrige por conta propria"
     return 1
@@ -170,13 +235,13 @@ prep_criar() {
   local c dono grupo modo rc
   umask 077
   if [[ $PREP_USUARIO_AUSENTE == 1 ]]; then
-    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell "$PREP_NOLOGIN" -G docker "$PREP_USUARIO" || return 1
+    prep_ext useradd --system --user-group --no-create-home --home-dir /nonexistent --shell "$PREP_NOLOGIN" -G docker "$PREP_USUARIO" || return 1
     PREP_CRIADOS+=("usuario $PREP_USUARIO")
   fi
   while IFS='|' read -r c dono grupo modo; do
     rc=0; prep_estado_dir "$c" "$dono" "$grupo" "$modo" || rc=$?
     if (( rc == 2 )); then
-      install -d -m "0$modo" -o "$dono" -g "$grupo" -- "$c" || return 1
+      prep_ext install -d -m "0$modo" -o "$dono" -g "$grupo" -- "$c" || return 1
       PREP_CRIADOS+=("$c")
     elif (( rc != 0 )); then return 1; fi
   done < <(prep_dir_tabela)
@@ -209,6 +274,16 @@ servidor_preparar() {
   preparar_euid_valido "$UID" "$EUID" "${INSTALADOR_TESTE-}" "${INSTALADOR_EUID_TESTE-}" || { erro 'o preparar exige root de verdade (uid real e efetivo 0)'; return 2; }
   PREP_DIF=()
   prep_clone_ok "$raiz" || { local d; for d in "${PREP_DIF[@]}"; do erro "$d"; done; return 1; }
+  prep_trava || return 1
+  prep_corpo
+  rc=$?
+  prep_destrava
+  return "$rc"
+}
+
+# prep_corpo : o corpo do preparar (a partir da fase A), sempre com a trava (fd 7) tomada; os retornos sao os de antes da CORR-ENS-1
+prep_corpo() {
+  local trust fp sha rc=0
   trust="$PREP_ETC/trust.env"
   # A1: leitura de TUDO do sistema, SEM pedir digitacao
   prep_fase_a_sistema
@@ -244,6 +319,7 @@ servidor_preparar() {
     trust_gravar "$trust" "$fp" "$sha" || { erro "FALHA ao gravar $trust; ja criado nesta execucao: ${PREP_CRIADOS[*]:-nada}"; return 1; }
     PREP_CRIADOS+=("$trust")
   fi
+  prep_reconferir || { erro "FALHA na reconferencia final; ja criado nesta execucao: ${PREP_CRIADOS[*]:-nada}"; return 1; }
   if [[ ${#PREP_CRIADOS[@]} -eq 0 ]]; then printf 'tudo ja estava igual: nada a fazer\n'; else printf 'criado nesta execucao: %s\n' "${PREP_CRIADOS[*]}"; fi
   prep_proximos_passos
   return "$rc"

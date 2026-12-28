@@ -48,9 +48,12 @@ cat >"$FER/stat" <<STUB
 #!/bin/bash
 fmt=\$2; p=\${@: -1}
 if [[ \$fmt == '%u %a' ]] && ovr=\$(grep -F -m1 "\$p " "$TMPT/stat.ovr" 2>/dev/null) && [[ -n \$ovr ]]; then read -r _ u m <<<"\$ovr"; printf '%s %s\n' "\$u" "\$m"; exit 0; fi
+if [[ \$fmt == '%u:%g %a' ]] && ovr=\$(grep -F -m1 "\$p " "$TMPT/stat.ovr2" 2>/dev/null) && [[ -n \$ovr ]]; then read -r _ ug m <<<"\$ovr"; printf '%s %s\n' "\$ug" "\$m"; exit 0; fi
 linha=\$(grep -F "\$p " "$TAB" 2>/dev/null | tail -1)
 if [[ -n \$linha ]]; then
   read -r _ dono grupo modo <<<"\$linha"; modo=\$(printf '%o' "\$modo")
+  # CORR-ENS-1 (L-12): '%u:%g %a' = NUMEROS da mesma linha da tabela + passwd/group falsos; root = uid do runner de teste (PREP_RAIZ_UID, o runner nao e root) e gid do grupo root falso
+  if [[ \$fmt == '%u:%g %a' ]]; then if [[ \$dono == root ]]; then u=\$(id -u); else u=\$(grep -m1 "^\$dono:" "$PW" | cut -d: -f3); fi; g=\$(grep -m1 "^\$grupo:" "$GR" | cut -d: -f3); printf '%s:%s %s\n' "\$u" "\$g" "\$modo"; exit 0; fi
   case "\$fmt" in '%U %G %a') printf '%s %s %s\n' "\$dono" "\$grupo" "\$modo"; exit 0 ;; '%U %a') printf '%s %s\n' "\$dono" "\$modo"; exit 0 ;; esac
 fi
 exec /usr/bin/stat "\$@"
