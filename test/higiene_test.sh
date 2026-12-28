@@ -47,7 +47,7 @@ printf 'docker x \\\\\ncompose ps\n' >"$FIX"; assert_eq 0 "$(conta_arquivo "$FIX
 assert_arquivo lib/janela.sh "a F1 existe: lib/janela.sh (renomear a janela deixaria a guarda muda)"
 for f in "${CODIGO[@]}"; do
   assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_])eval[[:space:]]' "$f")" "$f: sem eval"
-  assert_eq 0 "$(grep -Ec '(^|[^[:alnum:]_-])(curl|wget)([[:space:]]|$)' "$f")" "$f: sem curl/wget"
+  assert_eq 0 "$(grep -Fxv -e "  prep_ext curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o \"\$tmp/docker.asc\" https://download.docker.com/linux/ubuntu/gpg || rc=\$?" "$f" | grep -Ec '(^|[^[:alnum:]_-])(curl|wget)([[:space:]]|$)')" "$f: sem curl/wget (unica excecao: a linha INTEIRA do download da chave oficial da Docker, L-12 da fatia A)"
   assert_eq 0 "$(grep -Ec '\$\{![A-Za-z_]' "$f")" "$f: sem indirecao \${!var}"
   # fatia E: as linhas que RECUSAM o rastro (xtrace ligado) citam SHELLOPTS/BASH_XTRACEFD de proposito; qualquer outro uso continua proibido
   assert_eq 0 "$(grep -Fxv -f "$XT_PERMITIDAS" "$f" | grep -Ec '(^|[[:space:];])set[[:space:]]+-[a-zA-Z]*x|set[[:space:]]+-o[[:space:]]+xtrace|BASH_XTRACEFD')" "$f: sem xtrace"

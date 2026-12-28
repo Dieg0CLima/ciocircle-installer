@@ -270,10 +270,17 @@ servidor_preparar() {
   recusa_xtrace || return 2
   prep_ganchos
   aviso_teste_servidor
+  PREP_MODO=preparar
+  if [[ ${1-} == base ]]; then PREP_MODO=base; shift; fi
   [[ $# -eq 0 ]] || { erro "argumento desconhecido: $1"; return 2; }
   preparar_euid_valido "$UID" "$EUID" "${INSTALADOR_TESTE-}" "${INSTALADOR_EUID_TESTE-}" || { erro 'o preparar exige root de verdade (uid real e efetivo 0)'; return 2; }
   PREP_DIF=()
   prep_clone_ok "$raiz" || { local d; for d in "${PREP_DIF[@]}"; do erro "$d"; done; return 1; }
+  if [[ $PREP_MODO == base ]]; then
+    # lib/base.sh so e carregada DEPOIS de prep_clone_ok (todos os lib/*.sh conferidos: o root nunca executa o que outro usuario alterou)
+    # shellcheck source=lib/base.sh
+    source "${PREPARAR_RAIZ:-$raiz}/lib/base.sh" || return 1
+  fi
   prep_trava || return 1
   prep_corpo
   rc=$?
@@ -284,6 +291,7 @@ servidor_preparar() {
 # prep_corpo : o corpo do preparar (a partir da fase A), sempre com a trava (fd 7) tomada; os retornos sao os de antes da CORR-ENS-1
 prep_corpo() {
   local trust fp sha rc=0
+  if [[ ${PREP_MODO-} == base ]]; then base_executar; return $?; fi
   trust="$PREP_ETC/trust.env"
   # A1: leitura de TUDO do sistema, SEM pedir digitacao
   prep_fase_a_sistema

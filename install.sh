@@ -73,6 +73,7 @@ preparar_confere_clone() {
 }
 # <<< ambiente do preparar
 
+[[ ${1-} == base ]] && set -- preparar base "${@:2}"   # base e o preparar em modo base: mesma conferencia do clone, mesma trava, mesmo ambiente em lista branca
 if [[ ${1-} == preparar ]]; then
   [[ $- == *p* ]] || { builtin printf '%s\n' 'erro: o preparar so roda no modo privilegiado do bash e pelo caminho ABSOLUTO: env -i /bin/bash -p /caminho/install.sh preparar (ver README)' >&2; builtin exit 2; }
   PATH=/usr/sbin:/usr/bin:/sbin:/bin
