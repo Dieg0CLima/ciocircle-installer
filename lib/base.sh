@@ -97,7 +97,7 @@ base_trabalho_pendente() {
 
 # base_recursos : lê CPU, RAM e disco (só leitura); recusa abaixo do piso. Define BASE_RAM_MB.
 base_recursos() {
-  local cpu kb disco_kb dd_ dk sw_b
+  local cpu kb disco_kb dd_ dk sw_b sw_kb cap_kb
   cpu="$(prep_ext nproc 2>/dev/null)" || cpu=0
   [[ $cpu =~ ^[0-9]+$ ]] || cpu=0
   # O piso mede a MEMORIA TOTAL (MemTotal), que define a maquina; MemAvailable varia com o que roda e NAO entra (Maestro 26/12).
@@ -115,7 +115,13 @@ base_recursos() {
   # deixa a maquina abaixo de 15 GB e NENHUMA execucao seguinte chegaria ao Docker. So soma o /swapfile do base quando ele e arquivo comum E esta ativo.
   if [[ -f $BASE_SWAPFILE && ! -L $BASE_SWAPFILE ]] && prep_ext swapon --show --noheadings 2>/dev/null | awk -v f="$BASE_SWAPFILE" '$1 == f {achou = 1} END {exit !achou}'; then
     sw_b="$(stat -c %s -- "$BASE_SWAPFILE" 2>/dev/null)"
-    [[ $sw_b =~ ^[0-9]+$ ]] && disco_kb=$((disco_kb + sw_b / 1024))
+    # O-2 (Vigia, A1b): soma NO MAXIMO o que o base criaria (base_swap_mb: min(RAM,4096) MB, so com RAM < 8 GB); com RAM >= 8 GB o base nao cria swap, entao o
+    # /swapfile e do operador e a soma e ZERO. Um swapfile grande do operador nao infla o piso de disco.
+    if [[ $sw_b =~ ^[0-9]+$ ]] && (( BASE_RAM_MB < 8192 )); then
+      sw_kb=$((sw_b / 1024)); cap_kb=$(( $(base_swap_mb "$BASE_RAM_MB") * 1024 ))
+      (( sw_kb <= cap_kb )) || sw_kb=$cap_kb
+      disco_kb=$((disco_kb + sw_kb))
+    fi
   fi
   base_dizer "recursos: cpu=$cpu ram_mb=$BASE_RAM_MB disco_livre_gb=$((disco_kb / 1048576))"
   (( cpu >= BASE_CPU_MIN )) || { erro "base: CPU abaixo do minimo ($BASE_CPU_MIN)"; return 1; }
@@ -196,7 +202,8 @@ base_docker() {
   tmp="$(umask 077; prep_ext mktemp -d)" || { erro 'base: nao consegui criar a pasta temporaria'; return 1; }
   # a chave só vai para o keyring DEPOIS de conferida; a pasta temporária some em qualquer saída
   rc=0
-  prep_ext curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o "$tmp/docker.asc" https://download.docker.com/linux/ubuntu/gpg || rc=$?
+  prep_ext curl -q --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2 -o "$tmp/docker.asc" https://download.docker.com/linux/ubuntu/gpg || rc=$?
+  if (( rc == 28 )); then rm -rf -- "$tmp"; erro 'base: o download da chave da Docker estourou o tempo (conexao 15 s, total 60 s): confira a rede da maquina e rode de novo; nada foi instalado'; return 1; fi
   if (( rc != 0 )); then rm -rf -- "$tmp"; erro 'base: download da chave da Docker falhou'; return 1; fi
   saida="$(prep_ext gpg --batch --no-tty --show-keys --with-colons "$tmp/docker.asc" 2>/dev/null)" || { rm -rf -- "$tmp"; erro 'base: gpg nao leu a chave'; return 1; }
   fp="$(base_fp_do_gpg "$saida")" || { rm -rf -- "$tmp"; erro 'base: a chave baixada nao tem exatamente uma chave primaria'; return 1; }

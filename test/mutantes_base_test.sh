@@ -74,7 +74,7 @@ mutante B55-tmp-fica-na-divergencia $B "then rm -rf -- \"\$tmp\"; erro 'base: o 
 mutante B56-osrelease-por-source $B "  codename=\"\$(awk -F= '\$1==\"VERSION_CODENAME\"" "  source \"\$BASE_OSREL\"; codename=\"\$(awk -F= '\$1==\"VERSION_CODENAME\""
 mutante B57-base-aceita-argumento lib/preparar.sh '  if [[ ${1-} == base ]]; then PREP_MODO=base; shift; fi' '  if [[ ${1-} == base ]]; then PREP_MODO=base; set --; fi'
 mutante B58-source-antes-da-conferencia-do-clone lib/preparar.sh '    source "${PREPARAR_RAIZ:-$raiz}/lib/base.sh" || return 1' '    :' '  prep_clone_ok "$raiz" ||' '  [[ $PREP_MODO == base ]] && source "${PREPARAR_RAIZ:-$raiz}/lib/base.sh"; prep_clone_ok "$raiz" ||'
-mutante B59-swap-do-base-fora-da-conta-do-piso $B '    [[ $sw_b =~ ^[0-9]+$ ]] && disco_kb=$((disco_kb + sw_b / 1024))' '    :'
+mutante B59-swap-do-base-fora-da-conta-do-piso $B '      disco_kb=$((disco_kb + sw_kb))' '      :'
 mutante B60-soma-swapfile-sem-estar-ativo $B 'prep_ext swapon --show --noheadings 2>/dev/null | awk -v f="$BASE_SWAPFILE" '"'"'$1 == f {achou = 1} END {exit !achou}'"'"'; then' 'true; then'
 mutante B61-docker-sem-hold-no-reconhecimento $B "grep -qE '^(install|hold) ok installed$'; then" "grep -qE '^(install) ok installed$'; then"
 mutante B62-pendente-sem-hold-no-reconhecimento $B "grep -qE '^(install|hold) ok installed$' || return 0" "grep -qE '^(install) ok installed$' || return 0"
@@ -84,6 +84,16 @@ mutante B65-pendente-regex-sem-ancora-inicial $B "grep -qE '^(install|hold) ok i
 mutante B66-pendente-regex-sem-ancora-final $B "grep -qE '^(install|hold) ok installed$' || return 0" "grep -qE '^(install|hold) ok installed' || return 0"
 mutante B67-pendente-sempre-pendente $B 'base_trabalho_pendente() {' 'base_trabalho_pendente() { return 0'
 mutante B68-swapon-por-substring $B "awk -v f=\"\$BASE_SWAPFILE\" '\$1 == f {achou = 1} END {exit !achou}'; then" "grep -qF -- \"\$BASE_SWAPFILE\"; then"
+mutante B69-curl-sem-q $B "prep_ext curl -q --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2" "prep_ext curl --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2"
+mutante B70-curl-q-fora-da-1a-posicao $B "prep_ext curl -q --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2" "prep_ext curl --fail -q --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2"
+mutante B71-curl-sem-connect-timeout $B "prep_ext curl -q --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2" "prep_ext curl -q --fail --silent --show-error --max-time 60 --proto '=https' --tlsv1.2"
+mutante B72-curl-sem-max-time $B "prep_ext curl -q --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2" "prep_ext curl -q --fail --silent --show-error --connect-timeout 15 --proto '=https' --tlsv1.2"
+mutante B73-curl-connect-timeout-outro-valor $B "--connect-timeout 15 --max-time 60" "--connect-timeout 150 --max-time 60"
+mutante B74-curl-max-time-outro-valor $B "--connect-timeout 15 --max-time 60" "--connect-timeout 15 --max-time 600"
+mutante B75-soma-sem-teto $B '(( sw_kb <= cap_kb )) || sw_kb=$cap_kb' ':'
+mutante B76-soma-teto-com-ram-grande $B 'if [[ $sw_b =~ ^[0-9]+$ ]] && (( BASE_RAM_MB < 8192 )); then' 'if [[ $sw_b =~ ^[0-9]+$ ]]; then'
+mutante B78-teto-sem-o-min $B 'cap_kb=$(( $(base_swap_mb "$BASE_RAM_MB") * 1024 ))' 'cap_kb=$(( BASE_RAM_MB * 1024 ))'
+mutante B77-timeout-sem-mensagem-clara $B 'if (( rc == 28 )); then rm -rf -- "$tmp";' 'if (( rc == 999 )); then rm -rf -- "$tmp";'
 mutante B14-swap-com-ram-grande $B '(( BASE_RAM_MB >= 8192 ))' '(( BASE_RAM_MB >= 999999 ))'
 mutante B15-sobrescreve-swapfile $B '[[ ! -e $BASE_SWAPFILE && ! -L $BASE_SWAPFILE ]] ||' 'true ||'
 mutante B16-curl-sem-proto $B "--proto '=https' --tlsv1.2 -o \"\$tmp/docker.asc\" https://download.docker.com/linux/ubuntu/gpg || rc=\$?" "--tlsv1.2 -o \"\$tmp/docker.asc\" https://download.docker.com/linux/ubuntu/gpg || rc=\$?"
@@ -91,7 +101,7 @@ mutante B17-sshd-edita $B "[[ \$pw == no ]] || aviso" "[[ \$pw == no ]] || sed -
 mutante B18-sem-aviso-root $B "[[ \$root == no ]] || aviso" "[[ \$root == no ]] || true"
 mutante B19-docker-instalado-reinstala $B "grep -qE '^(install|hold) ok installed$'; then" "grep -q 'NUNCA-INSTALADO'; then"
 mutante B20-filtro-por-trecho test/higiene_test.sh 'grep -Fxv -e' 'grep -Fv -e'
-mutante B21-filtro-inoperante test/higiene_test.sh '"  prep_ext curl --fail' '"  zzz curl --fail'
+mutante B21-filtro-inoperante test/higiene_test.sh '"  prep_ext curl -q --fail' '"  zzz curl -q --fail'
 # ---- mutantes de MODO/CONTAGEM do test/patch_modos_test.sh (L-12 #4): cada um roda o teste numa COPIA da arvore (a arvore real nunca e tocada); o teste TEM de falhar ----
 modos_roda() { timeout 280 bash "$1/test/patch_modos_test.sh" >/dev/null 2>&1; }
 modos_copia() { local d; d="$(mktemp -d)"; cp -a "$RAIZ/." "$d/"; rm -rf "$d/.git"; printf '%s' "$d"; }

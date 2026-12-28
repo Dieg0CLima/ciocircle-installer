@@ -38,7 +38,7 @@ STUB
 mk curl <<STUB
 #!/bin/bash
 printf 'curl %s\n' "\$*" >>"$LOGC"; if [[ -e /proc/\$\$/fd/8 || -e /proc/\$\$/fd/9 ]]; then printf 'FD-ABERTO curl\n' >>"$LOGC"; fi
-while (( \$# )); do if [[ \$1 == -o ]]; then printf 'CHAVE-FALSA\n' >"\$2"; fi; shift; done
+while (( \$# )); do if [[ \$1 == -o ]]; then printf 'CHAVE-FALSA\n' >"\$2"; fi; shift; done; if [[ -e "$ST/curl_rc" ]]; then exit "\$(cat "$ST/curl_rc")"; fi
 STUB
 mk gpg <<STUB
 #!/bin/bash
@@ -115,7 +115,7 @@ assert_eq 1 "$(chamou 'fallocate -l 4000M')" "swap: fallocate com o tamanho da R
 assert_eq 600 "$(/usr/bin/stat -c %a "$SWF")" "swapfile 0600"
 assert_eq 1 "$(grep -c "^$SWF none swap sw 0 0\$" "$FST")" "fstab: UMA linha do swap"
 assert_eq 1 "$(chamou 'mkswap')" "mkswap 1x"
-assert_eq 1 "$(chamou 'curl --fail --silent --show-error --proto =https --tlsv1.2 -o .*/docker.asc https://download.docker.com/linux/ubuntu/gpg')" "curl: https, tls1.2, URL oficial fixa"
+assert_eq 1 "$(chamou 'curl -q --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto =https --tlsv1.2 -o .*/docker.asc https://download.docker.com/linux/ubuntu/gpg')" "curl: https, tls1.2, URL oficial fixa"
 assert_eq 644 "$(/usr/bin/stat -c %a "$KEYR/docker.asc")" "chave no keyring 0644"
 assert_contem "$(cat "$SRC")" "Signed-By: $KEYR/docker.asc" "sources: signed-by com a chave conferida"
 assert_contem "$(cat "$SRC")" "Suites: noble" "sources: suite do os-release"
@@ -233,6 +233,7 @@ done
 reset; truncate -s 3915M "$SWF"; printf '%s\n' "${SWF}2 3915M" >"$ST/swap_ativo"; echo 13631488 >"$ST/disco_kb"; base; assert_rc 1 "O-1: so ${SWF##*/}2 ativo e ${SWF##*/} inativo: nao soma, 13 GB recusa"
 
 for st in 'deinstall ok installed' 'install ok installed extra'; do reset; touch "$ST/instalado"; printf '%s' "$st" >"$ST/status_bruto"; printf '%s\n' "$SWF 1G" >"$ST/swap_ativo"; echo 13631488 >"$ST/disco_kb"; base; assert_rc 1 "Status '$st' (nao instalado de verdade): trabalho pendente, 13 GB recusa"; done
+reset; echo 28 >"$ST/curl_rc"; base; assert_rc 1 "A1b: curl estourou o tempo (28): recusa"; assert_contem "$RUN_OUT" 'estourou o tempo' "A1b: mensagem clara"; assert_eq 0 "$(chamou 'apt-get install -y -q docker-ce')" "A1b: nada instalado"; reset; echo 6 >"$ST/curl_rc"; base; assert_contem "$RUN_OUT" 'download da chave da Docker falhou' "A1b: outro erro do curl: mensagem geral"; reset; truncate -s 20G "$SWF"; printf '%s\n' "$SWF 20G" >"$ST/swap_ativo"; echo 10485760 >"$ST/disco_kb"; base; assert_rc 1 "O-2: swapfile de 20 GB do operador soma so o teto (RAM 4 GB), disco 10 GB: recusa"; reset; truncate -s 4000M "$SWF"; printf '%s\n' "$SWF 4000M" >"$ST/swap_ativo"; echo 11632640 >"$ST/disco_kb"; base; assert_rc 0 "O-2: limite exato (disco + teto = 15 GB): passa"; reset; truncate -s 4000M "$SWF"; printf '%s\n' "$SWF 4000M" >"$ST/swap_ativo"; echo 11632639 >"$ST/disco_kb"; base; assert_rc 1 "O-2: 1 KB abaixo do limite exato: recusa"; reset; printf 'MemTotal:        8388608 kB\n' >"$MEM"; truncate -s 20G "$SWF"; printf '%s\n' "$SWF 20G" >"$ST/swap_ativo"; echo 12058624 >"$ST/disco_kb"; base; assert_rc 1 "O-2: RAM >= 8 GB: a soma e ZERO (swapfile do operador), 11,5 GB recusa"; reset; truncate -s 2G "$SWF"; printf '%s\n' "$SWF 2G" >"$ST/swap_ativo"; echo 13631488 >"$ST/disco_kb"; base; assert_rc 0 "O-2 (residual registrado): swap alheio MENOR que o teto soma o tamanho real: 13 GB + 2 GB = 15 GB passa"; reset; printf 'MemTotal:        6291456 kB\n' >"$MEM"; truncate -s 6000M "$SWF"; printf '%s\n' "$SWF 6000M" >"$ST/swap_ativo"; echo 11534335 >"$ST/disco_kb"; base; assert_rc 1 "O-2: RAM 6 GB, swapfile de 6000 MB: o teto e min(RAM,4096)=4096 MB (1 KB abaixo do piso: recusa)"; reset; printf 'MemTotal:        6291456 kB\n' >"$MEM"; truncate -s 6000M "$SWF"; printf '%s\n' "$SWF 6000M" >"$ST/swap_ativo"; echo 11534336 >"$ST/disco_kb"; base; assert_rc 0 "O-2: RAM 6 GB: com o teto exato de 4096 MB o piso de 15 GB e atingido: passa"
 # ---- (5) recursos ----
 reset; echo 0 >"$ST/cpu"; base; assert_rc 1 "0 CPU (nproc ilegivel): recusa"; assert_eq 0 "$(chamou 'fallocate')" "recusa antes de criar swap"
 reset; echo 1 >"$ST/cpu"; base; assert_rc 0 "1 CPU: NAO recusa (piso 1, VM da Magalu)"; assert_contem "$RUN_OUT" "1 vCPU" "1 CPU: avisa"
@@ -265,7 +266,7 @@ assert_eq 1 "$(chamou 'sshd -T')" "so le (sshd -T)"
 assert_eq 0 "$(grep -v '^[[:space:]]*#' lib/base.sh | grep -Ec 'get\.docker\.com|allow-unauthenticated|apt-key|--insecure|curl[^|]*\| *(ba)?sh')" "lib/base.sh: nunca get.docker.com, allow-unauthenticated, apt-key, --insecure nem curl|sh"
 assert_eq 1 "$(grep -c 'prep_ext curl' lib/base.sh)" "lib/base.sh: UM unico curl"
 # ---- (9) a excecao do curl no higiene_test (L-12 #3): UMA linha INTEIRA, exatamente 1 vez, so em lib/base.sh ----
-LINHA="  prep_ext curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o \"\$tmp/docker.asc\" https://download.docker.com/linux/ubuntu/gpg || rc=\$?"
+LINHA="  prep_ext curl -q --fail --silent --show-error --connect-timeout 15 --max-time 60 --proto '=https' --tlsv1.2 -o \"\$tmp/docker.asc\" https://download.docker.com/linux/ubuntu/gpg || rc=\$?"
 assert_eq 1 "$(grep -Fxc -e "$LINHA" lib/base.sh)" "a linha do download existe EXATAMENTE 1 vez em lib/base.sh"
 assert_eq 0 "$(grep -rFxl -e "$LINHA" lib bin install.sh 2>/dev/null | grep -vc '^lib/base.sh$')" "a linha do download nao existe em nenhum outro arquivo de codigo"
 assert_eq 0 "$(grep -c -e '-k ' -e '--insecure' -e ' -L ' <<<"$LINHA")" "a linha nao tem -k nem -L"
