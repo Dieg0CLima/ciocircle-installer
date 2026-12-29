@@ -1,0 +1,28 @@
+# esperado<TAB>codigo da API (Superadmin::Failure)<TAB>lista. ok = passa. Vetores SINTETICOS (nenhum e-mail real). Mesmo arquivo lido pelo teste de paridade da API.
+ok	-	adm1@ciocircle.com.br,adm2@ciocircle.com.br
+ok	-	adm1@ciocircle.com.br,adm2@ciocircle.com.br,adm3@ciocircle.com.br
+ok	-	Adm1@Ciocircle.com.br , adm2@ciocircle.com.br
+ok	-	a.b-c%d@ciocircle.com.br,x_y@sub.ciocircle.com.br
+ok	-	a@myexample.com,b@xexample.com.br
+falha	list_missing	
+falha	list_missing	,,
+falha	list_too_short	adm1@ciocircle.com.br
+falha	list_too_long	a1@ciocircle.com.br,a2@ciocircle.com.br,a3@ciocircle.com.br,a4@ciocircle.com.br
+falha	list_empty_element	adm1@ciocircle.com.br,,adm2@ciocircle.com.br
+falha	list_empty_element	adm1@ciocircle.com.br,adm2@ciocircle.com.br,
+falha	list_plus_tag	adm1+tag@ciocircle.com.br,adm2@ciocircle.com.br
+falha	list_duplicate	adm1@ciocircle.com.br,ADM1@ciocircle.com.br
+falha	list_non_ascii	adm1@ciocircle.com.br,adm2@ciocirclé.com.br
+falha	list_non_ascii	adm1@ciocircle.com.br,adm2@ciocircle.com.br,íadm3@ciocircle.com.br
+falha	list_invalid_format	adm1@ciocircle.com.br,adm2
+falha	list_invalid_format	adm1@ciocircle.com.br,a b@ciocircle.com.br
+falha	list_invalid_format	adm1@ciocircle.com.br,a@@ciocircle.com.br
+falha	list_invalid_format	adm1@ciocircle.com.br,<a@ciocircle.com.br>
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@example.com
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@sub.example.net
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@exemplo.com.br
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@x.corp.dev
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@ciocircle.test
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@ciocircle.local
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@a.localhost
+falha	list_demo_domain	adm1@ciocircle.com.br,adm2@a.invalid

@@ -11,7 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/input.sh"
 # PATH FIXO: o PATH do operador e superficie. O gancho INSTALADOR_FERRAMENTAS (um diretorio de stubs, na frente) SO vale com INSTALADOR_TESTE=1.
 seg_path_seguro() {
   PATH=/usr/sbin:/usr/bin:/sbin:/bin
-  if [[ ${INSTALADOR_TESTE-} == 1 && -n ${INSTALADOR_FERRAMENTAS-} && ${INSTALADOR_FERRAMENTAS-} == /* ]]; then PATH="$INSTALADOR_FERRAMENTAS:$PATH"; fi
+  if [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_FERRAMENTAS-} && ${INSTALADOR_FERRAMENTAS-} == /* ]]; then PATH="$INSTALADOR_FERRAMENTAS:$PATH"; fi
   export PATH
 }
 # Ganchos de TESTE (todos so com INSTALADOR_TESTE=1; ATENCAO: UID_PAIS, PREFIXO_PERMITIDO, PAIS_ATE e FSTIPO RELAXAM a conferencia do diretorio e de
@@ -32,7 +32,7 @@ SEG_ARQUIVOS=(api.env db.env garage.env web.env)
 
 # TABELA FECHADA: arquivo|CHAVE|tipo|piso|fonte do nome (arquivo:linha na main da API, commit 75b5ddd3dc9a)
 #  tipos GERADOS: hex64 hex128 b64u43 kid ssr (= PUBLIC_SSR_TOKEN) url:<sufixo do banco>
-#  tipos do OPERADOR: op (obrigatoria) opx (opcional) opkeys (kid:base64,...) opmail opemails opdomains; piso = tamanho minimo (0 = so nao vazio)
+#  tipos do OPERADOR: op (obrigatoria) opx (opcional) opkeys (kid:base64,...) opmail opemails opdomains superadmin (SUPER_ADMIN_EMAILS: regra da API, ver seg_superadmin_ok); piso = tamanho minimo (0 = so nao vazio)
 SEG_TABELA=(
   'api.env|SECRET_KEY_BASE|hex128|0|lib/secret_key_base_policy.rb:22'
   'api.env|DEVISE_JWT_SECRET_KEY|hex64|0|config/initializers/devise.rb:14'
@@ -52,7 +52,7 @@ SEG_TABELA=(
   'api.env|AWS_ACCESS_KEY_ID|op|16|deploy/homologacao/env/api.env.example:23'
   'api.env|AWS_SECRET_ACCESS_KEY|op|32|deploy/homologacao/env/api.env.example:24'
   'api.env|AWS_S3_BUCKET|op|0|deploy/homologacao/env/api.env.example:25'
-  'api.env|SUPER_ADMIN_EMAILS|opemails|0|deploy/homologacao/env/api.env.example:30'
+  'api.env|SUPER_ADMIN_EMAILS|superadmin|0|deploy/homologacao/env/api.env.example:30'
   'api.env|DEVISE_MAILER_SENDER|opmail|0|deploy/homologacao/env/api.env.example:31'
   'api.env|INVITATION_MAIL_FROM|opmail|0|deploy/homologacao/env/api.env.example:32'
   'api.env|INVITATION_RECIPIENT_DOMAINS|opdomains|0|deploy/homologacao/env/api.env.example:33'
@@ -114,10 +114,11 @@ seg_ler() {
   local f=${1-} conteudo linha chave valor tam info uid n=0
   local -n alvo=$2
   alvo=()
+  SEG_LIDOS=()   # NOMES lidos, em ordem (so nomes; usado pelo par modo x api.env sem listar chaves do array)
   [[ -e $f || -L $f ]] || return 1
   [[ ! -L $f ]] || { erro "$(basename -- "$f"): e link (recusado)"; return 2; }
   exec 7<"$f" || return 2
-  if [[ ${INSTALADOR_TESTE-} == 1 && -x ${INSTALADOR_APOS_ABRIR-} ]]; then "$INSTALADOR_APOS_ABRIR" "$f" || true; fi
+  if [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -x ${INSTALADOR_APOS_ABRIR-} ]]; then "$INSTALADOR_APOS_ABRIR" "$f" || true; fi
   uid="$(seg_euid)"
   info="$(stat -L -c '%u %a %F %s' /proc/self/fd/7)" || { exec 7<&-; return 2; }
   tam=${info##* }
@@ -134,6 +135,7 @@ seg_ler() {
     [[ $linha =~ ^([A-Z][A-Z0-9_]*)=(.*)$ ]] || { erro "$(basename -- "$f"): linha $n fora da gramatica NOME=valor"; return 2; }
     chave=${BASH_REMATCH[1]}
     valor=${BASH_REMATCH[2]}
+    SEG_LIDOS+=("$chave")
     [[ $valor =~ $SEG_ALFABETO_LINHA ]] || { erro "$(basename -- "$f"): $chave: valor com caracter fora do alfabeto (use A-Z a-z 0-9 + / = . _ - ; sem aspas, sem \$, sem #, sem barra invertida)"; return 2; }
     [[ $valor != " "* && $valor != *" " ]] || { erro "$(basename -- "$f"): $chave: espaco nas pontas"; return 2; }
     [[ -z ${alvo[$chave]+x} ]] || { erro "$(basename -- "$f"): $chave: chave repetida"; return 2; }
@@ -216,6 +218,57 @@ seg_prod_sem_envio_real() {
   if [[ ${P[HUB_AMBIENTE]-} == homologacao ]]; then erro 'INVALIDA: api.env: HUB_AMBIENTE (no perfil prod nao pode valer homologacao; Decisao 180)'; rc=1; fi
   return "$rc"
 }
+# ---- MODO DE E-MAIL EXPLICITO (Decisao 180; parecer da Vigia E-M1..E-M10) ----
+# O modo (mailpit|real) fica no estado do PROPRIO instalador, NAO no api.env: $SEG_DIR/email.modo (NOME=valor, so EMAIL_MODO=mailpit|real; nada de segredo),
+# lido pelo MESMO leitor estrito dos segredos (dono = quem executa o segredos, 0600, arquivo comum, sem link, sem caracter de controle). A reexecucao e a
+# atualizacao usam o modo GRAVADO; trocar so com --email explicito. prod nao tem modo (envio desligado; --email la e recusado).
+SEG_EMAIL_ARQ=email.modo
+# shellcheck disable=SC2034  # lidas por lib/segredos.sh e lib/preflight.sh
+SEG_EMAIL_FLAG=''
+SEG_LIDOS=()
+SEG_EMAIL_MODO=''
+# shellcheck disable=SC2034  # lida por lib/segredos.sh
+SEG_EMAIL_GRAVADO=''
+# seg_email_ler_estado : define SEG_EMAIL_GRAVADO ('' se ausente = padrao do perfil). Presente e ruim (link, dono, modo, outra chave, outro valor) = RECUSA (E-M1).
+seg_email_ler_estado() {
+  local f=$SEG_DIR/$SEG_EMAIL_ARQ rc=0
+  local -A E=()
+  SEG_EMAIL_GRAVADO=''
+  [[ -e $f || -L $f ]] || return 0
+  seg_ler "$f" E || rc=$?
+  if (( rc != 0 )) || [[ ${#E[@]} -ne 1 ]] || ! seg_email_modo_valido "${E[EMAIL_MODO]-}"; then
+    erro "email: o estado do modo de e-mail ($SEG_EMAIL_ARQ) esta ilegivel, com outro dono/modo ou com conteudo fora da lista (mailpit|real): nada foi alterado; confira o arquivo (nunca assumo um modo em silencio)"
+    return 1
+  fi
+  # shellcheck disable=SC2034  # lida por lib/segredos.sh
+  SEG_EMAIL_GRAVADO=${E[EMAIL_MODO]}
+}
+# seg_email_par ARRAY_DO_API_ENV (chamar logo apos o seg_ler do api.env: usa SEG_LIDOS) : o PAR modo x api.env (E-M4/E-M5/E-M6). Diz so NOMES. A API recusa o boot com os dois blocos ao mesmo tempo: lib/real_mail_policy.rb
+# linhas 43 (EXCLUDED_VARIABLES), 56 (excluded_present) e 95-96 (validate -> fail!) em 75b5ddd; testes da API: test/lib/real_mail_policy_test.rb:39 e test/security/real_mail_boot_test.rb:65 (E-M8).
+seg_email_par() {
+  local -n _ap=$1
+  local k v rc=0
+  [[ $SEG_PERFIL != prod ]] || return 0
+  while IFS= read -r k; do
+    [[ -n $k ]] || continue
+    case $SEG_EMAIL_MODO in
+      mailpit) if [[ $k == MAIL_REAL_* ]]; then erro "INVALIDA: api.env: $k (modo de e-mail MAILPIT: remova as linhas MAIL_REAL_*; para o envio real rode com --email real)"; rc=1; fi ;;
+      real)
+        # a lista INTEIRA de EXCLUDED_VARIABLES da API (real_mail_policy.rb:43), valor com strip nas duas pontas como a API (:56)
+        if [[ " ${SEG_MAIL_EXCLUIDAS[*]} " == *" $k "* ]]; then
+          v=${_ap[$k]}; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+          if [[ -n $v ]]; then erro "INVALIDA: api.env: $k (modo de e-mail REAL: REMOVA esta linha do api.env; o instalador nao escreve MAIL_SANDBOX_*; a API recusa subir com os dois blocos)"; rc=1; fi
+        fi ;;
+    esac
+  done < <(printf '%s\n' "${SEG_LIDOS[@]}" | LC_ALL=C sort -u)
+  # OB-2 (Vigia): em hml/MAILPIT o api.env tem de trazer as 2 linhas do sandbox (o compose da API nao as da mais, D192 F-1); sem elas a API perde o sandbox e recusa o boot.
+  # Cobre tambem o caso "estado do modo nao gravado" (real escolhido, falha ao gravar, proximo render cai no padrao mailpit): o par real x mailpit RECUSA.
+  if [[ $SEG_EMAIL_MODO == mailpit ]]; then
+    [[ ${_ap[MAIL_SANDBOX_SMTP_HOST]-} == mailpit ]] || { erro 'FALTA: api.env: MAIL_SANDBOX_SMTP_HOST (modo de e-mail MAILPIT: a linha tem de existir com o valor do sandbox; sem ela a API recusa o boot)'; rc=1; }
+    [[ ${_ap[MAIL_SANDBOX_SMTP_PORT]-} == 1025 ]] || { erro 'FALTA: api.env: MAIL_SANDBOX_SMTP_PORT (modo de e-mail MAILPIT: a linha tem de existir com o valor do sandbox; sem ela a API recusa o boot)'; rc=1; }
+  fi
+  return "$rc"
+}
 # seg_operador RAIZ : confere o que o OPERADOR escreve em api.env (pendentes = AVISO; invalido/placeholder/igual ao exemplo = FALTA).
 # MAIL_REAL_DELIVERY "definida" = PRESENTE no arquivo, mesmo vazia (e assim que a API a le); presente exige a senha SMTP (so presenca).
 # Saidas: SEG_PENDENTES (nomes), retorno 1 se algo INVALIDO. Nunca imprime valor, tamanho ou prefixo.
@@ -225,6 +278,7 @@ seg_operador() {
   SEG_PENDENTES=()
   seg_ler "$SEG_DIR/api.env" A || return 1
   seg_prod_sem_envio_real "$SEG_DIR/api.env" || rc=1
+  seg_email_par A || rc=1
   for linha in "${SEG_TABELA[@]}"; do
     seg_campos "$linha"
     if ! { [[ $T_ARQ == api.env ]] && ! seg_gerada "$T_TIPO"; }; then continue; fi
@@ -233,10 +287,11 @@ seg_operador() {
     if [[ -z $v && ($T_TIPO == opx || $T_TIPO == opkeys) ]]; then continue; fi
     if ! seg_valor_ok "$T_TIPO" "$T_PISO" "$v" || seg_exemplo_igual api.env "$T_CHAVE" "$v" "$raiz"; then erro "FALTA: api.env: $T_CHAVE (vazia, placeholder, formato ou piso invalido)"; rc=1; fi
   done
-  if [[ $SEG_PERFIL != prod && -n ${A[MAIL_REAL_DELIVERY]+x} ]]; then
-    local n x
+  if [[ $SEG_PERFIL != prod && ( -n ${A[MAIL_REAL_DELIVERY]+x} || ${SEG_EMAIL_MODO-} == real ) ]]; then
+    # modo REAL com o bloco ausente ou incompleto RECUSA (E-M7): nunca cai para mailpit em silencio
+    [[ -n ${A[MAIL_REAL_DELIVERY]+x} ]] || { erro 'FALTA: api.env: MAIL_REAL_DELIVERY (modo de e-mail REAL: o bloco MAIL_REAL_* completo e obrigatorio)'; rc=1; }
     # presente (mesmo vazia) = ligada: a API exige todos os itens abaixo e RECUSA o boot se faltar um (so NOMES na mensagem)
-    [[ ${A[MAIL_REAL_DELIVERY]} == homologacao ]] || { erro 'INVALIDA: api.env: MAIL_REAL_DELIVERY (deve valer homologacao; para desligar apague a linha)'; rc=1; }
+    [[ ${A[MAIL_REAL_DELIVERY]-homologacao} == homologacao ]] || { erro 'INVALIDA: api.env: MAIL_REAL_DELIVERY (deve valer homologacao; para desligar apague a linha)'; rc=1; }
     [[ ${A[HUB_AMBIENTE]-} == homologacao ]] || { erro 'FALTA: api.env: HUB_AMBIENTE (deve valer homologacao com MAIL_REAL_DELIVERY)'; rc=1; }
     seg_mail_host_ok "${A[MAIL_REAL_SMTP_HOST]-}" || { erro 'FALTA: api.env: MAIL_REAL_SMTP_HOST (so os hosts do ZeptoMail da lista fechada)'; rc=1; }
     seg_mail_porta_ok "${A[MAIL_REAL_SMTP_PORT]-}" || { erro 'INVALIDA: api.env: MAIL_REAL_SMTP_PORT (587 ou 465)'; rc=1; }
@@ -247,10 +302,7 @@ seg_operador() {
     seg_mail_cap_ok "${A[MAIL_REAL_DAILY_CAP]-}" || { erro 'INVALIDA: api.env: MAIL_REAL_DAILY_CAP (1 a 200)'; rc=1; }
     seg_mail_dominios_ok "${A[INVITATION_RECIPIENT_DOMAINS]-}" || { erro 'INVALIDA: api.env: INVITATION_RECIPIENT_DOMAINS (com o envio real: ate 3 dominios e todos do dominio permitido)'; rc=1; }
     seg_mail_url_ok "${A[APP_PUBLIC_URL]-}" || { erro 'FALTA: api.env: APP_PUBLIC_URL (origem https, sem caminho)'; rc=1; }
-    for x in "${SEG_MAIL_EXCLUIDAS[@]}"; do
-      n=${A[$x]-}; n="${n#"${n%%[![:space:]]*}"}"
-      [[ -z $n ]] || { erro "INVALIDA: api.env: $x (deve estar AUSENTE ou vazia com MAIL_REAL_DELIVERY)"; rc=1; }
-    done
+    # as variaveis excluidas (MAIL_SANDBOX_*, SMTP_USERNAME/PASSWORD) sao conferidas em seg_email_par (modo real = lista inteira da API)
   fi
   return "$rc"
 }

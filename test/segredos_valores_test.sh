@@ -11,7 +11,7 @@ seg() { run env "${TE[@]}" "$@" bash "$RAIZ/install.sh" segredos --usuario-app "
 limpa() { find "$SD" -mindepth 1 -delete; }
 base() { limpa; seg; }
 OP=(AWS_ACCESS_KEY_ID=GK0123456789abcdef0123456789 AWS_SECRET_ACCESS_KEY=0123456789abcdef0123456789abcdef0123456789abcdef AWS_S3_BUCKET=hub-bucket  # gitleaks:allow
-    "SUPER_ADMIN_EMAILS=a@example.test,b@example.test" "DEVISE_MAILER_SENDER=Hub Teste <hub@example.test>" INVITATION_MAIL_FROM=hub@example.test INVITATION_RECIPIENT_DOMAINS=example.test)
+    "SUPER_ADMIN_EMAILS=adm1@ciocircle.com.br,adm2@ciocircle.com.br" "DEVISE_MAILER_SENDER=Hub Teste <hub@example.test>" INVITATION_MAIL_FROM=hub@example.test INVITATION_RECIPIENT_DOMAINS=example.test)
 opera() { local x; for x in "${OP[@]}"; do printf '%s\n' "$x" >>"$SD/api.env"; done; }
 troca() { # CHAVE VALOR : troca o valor sem interpretar nada (ENVIRON), preservando dono e modo do arquivo
   K="$1" V="$2" awk 'BEGIN{FS="="} $1==ENVIRON["K"] {print ENVIRON["K"] "=" ENVIRON["V"]; next} {print}' "$SD/api.env" >"$TMPT/troca.tmp" && cat "$TMPT/troca.tmp" >"$SD/api.env"
@@ -46,7 +46,7 @@ base; opera; printf 'CHAVE_X=a\x00b\n' >>"$SD/api.env"; seg; assert_rc_diferente
 base; opera; printf '# comentario no inicio da linha e permitido\n\n' >>"$SD/api.env"; seg; assert_rc 0 "comentario so no inicio da linha e linha vazia"
 # ---- MAIL_REAL_*: com MAIL_REAL_DELIVERY PRESENTE (mesmo vazia = ligada para a API) o instalador exige o que a API exige (lib/real_mail_policy.rb) ----
 # bloco valido completo; cada caso abaixo estraga UMA coisa (so NOMES nas mensagens)
-mail_ok() { printf '%s\n' 'MAIL_REAL_DELIVERY=homologacao' 'HUB_AMBIENTE=homologacao' 'MAIL_REAL_SMTP_HOST=smtp.zeptomail.com' 'MAIL_REAL_SMTP_PORT=587' 'MAIL_REAL_SMTP_USERNAME=emailapikey' 'MAIL_REAL_SMTP_PASSWORD=Aa1.valida-senha_zepto' 'MAIL_REAL_FROM=hub@ciocircle.com.br' 'MAIL_REAL_RECIPIENT_ADDRESSES=a@ciocircle.com.br,b@ciocircle.com.br' 'MAIL_REAL_DAILY_CAP=50' 'APP_PUBLIC_URL=https://hml.ciocircle.com.br' >>"$SD/api.env"; troca INVITATION_RECIPIENT_DOMAINS ciocircle.com.br; }  # gitleaks:allow
+mail_ok() { printf '%s\n' 'MAIL_REAL_DELIVERY=homologacao' 'HUB_AMBIENTE=homologacao' 'MAIL_REAL_SMTP_HOST=smtp.zeptomail.com' 'MAIL_REAL_SMTP_PORT=587' 'MAIL_REAL_SMTP_USERNAME=emailapikey' 'MAIL_REAL_SMTP_PASSWORD=Aa1.valida-senha_zepto' 'MAIL_REAL_FROM=hub@ciocircle.com.br' 'MAIL_REAL_RECIPIENT_ADDRESSES=a@ciocircle.com.br,b@ciocircle.com.br' 'MAIL_REAL_DAILY_CAP=50' 'APP_PUBLIC_URL=https://hml.ciocircle.com.br' >>"$SD/api.env"; troca INVITATION_RECIPIENT_DOMAINS ciocircle.com.br; printf 'EMAIL_MODO=real\n' >"$SD/email.modo"; chmod 600 "$SD/email.modo"; grep -v '^MAIL_SANDBOX_SMTP_' "$SD/api.env" >"$TMPT/mo.tmp"; cat "$TMPT/mo.tmp" >"$SD/api.env"; }  # gitleaks:allow
 base; opera; mail_ok; seg; assert_rc 0 "bloco MAIL_REAL completo e valido passa"; assert_nao_contem "$RUN_OUT" 'valida-senha' "nao ecoa a senha"
 for v in '' 0 false 1; do
   base; opera; mail_ok; troca MAIL_REAL_DELIVERY "$v"; seg; assert_rc_diferente_de_zero "MAIL_REAL_DELIVERY='$v' presente mas diferente de homologacao reprova"; assert_contem "$RUN_OUT" 'MAIL_REAL_DELIVERY' "cita o NOME"

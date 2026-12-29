@@ -126,6 +126,7 @@ uso() {
   cat <<'USO'
 uso: bash install.sh preflight [--perfil hml|prod] [--usuario-app NOME] [--segredos-dir DIR]
      bash install.sh segredos  [--perfil hml|prod] [--usuario-app NOME] [--segredos-dir DIR]
+     bash install.sh certificado emitir --host H [--perfil hml|prod] [--acme-teste=pebble|staging]   |   certificado renovar   (como ciocircle, grupo docker)
      bash install.sh preparar   (como root, UMA vez; ver README: env -i /bin/bash -p /caminho/install.sh preparar)
      bash install.sh verificar --tag vN.N.N --perfil hml|prod --namespace NS --docker-config DIR --saida DIR
                                [--repo DIR] [--trust-env ARQ]
@@ -133,6 +134,7 @@ uso: bash install.sh preflight [--perfil hml|prod] [--usuario-app NOME] [--segre
      bash install.sh janela    --tag vN.N.N --perfil hml|prod --namespace NS --conta CONTA --saida DIR   (como ciocircle, num terminal)
   preflight  confere o servidor (SO leitura: usuario, sistema, ferramentas, portas, diretorio de segredos); nao escreve nada
   preparar   cria o usuario ciocircle, as pastas e a ancora de confianca (root, uma vez, digitando os valores do PO)
+  certificado emite o certificado TLS (certbot standalone na 80, --dry-run antes, conta sem e-mail) e renova por webroot com deploy-hook; --acme-teste so em hml
   segredos   cria os arquivos de segredo que FALTAM (nunca sobrescreve) como o usuario da aplicacao; 0600 em diretorio 0700
   verificar  confere a tag assinada, os digests e as assinaturas das imagens; grava verificado.env em --saida (diretorio NOVO, 0700)
   entradas   confere as entradas da instalacao (tag, perfil, namespace, conta, saida); nao le o token e nao escreve
@@ -153,6 +155,13 @@ case $SUBCOMANDO in
     # shellcheck source=lib/segredos.sh
     source "$AQUI/lib/segredos.sh"
     if [[ $SUBCOMANDO == preflight ]]; then servidor_preflight "$@"; else servidor_segredos "$@"; fi
+    exit $?
+    ;;
+  certificado)
+    shift
+    # shellcheck source=lib/certificado.sh
+    source "$AQUI/lib/certificado.sh"
+    servidor_certificado "$@"
     exit $?
     ;;
   entradas|janela)

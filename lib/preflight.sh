@@ -14,8 +14,15 @@ seg_parse_opcoes() {
   SEG_USUARIO=$SEG_USUARIO_PADRAO
   seg_define_perfil "$SEG_PERFIL_PADRAO"
   SEG_DIR_ARG=$SEG_DIR_PADRAO
+  SEG_EMAIL_FLAG=''
   while [[ $# -gt 0 ]]; do
     case $1 in
+      --email|--email=*)  # D180: modo de e-mail EXPLICITO (mailpit|real); lista fechada; o valor nunca e segredo
+        if [[ $1 == --email ]]; then
+          [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; return 2; }
+          SEG_EMAIL_FLAG=$2; shift 2
+        else SEG_EMAIL_FLAG=${1#--email=}; shift; fi
+        seg_email_modo_valido "$SEG_EMAIL_FLAG" || { erro 'email: valor invalido (use mailpit ou real)'; return 2; } ;;
       --perfil)
         [[ $# -ge 2 ]] || { erro "a opcao $1 exige um valor"; return 2; }
         seg_define_perfil "$2" || { erro 'perfil invalido (use hml ou prod)'; return 2; }

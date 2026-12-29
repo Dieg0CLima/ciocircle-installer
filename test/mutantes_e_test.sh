@@ -152,7 +152,7 @@ m250() { mut lib/verify.sh $'  trust_conferir_i "$@" || rc=$?\n  exec 8>&- 9<&-\
 m251() { mut lib/verify.sh $'  trust_conferir_i "$@" || rc=$?\n  exec 8>&- 9<&-\n' $'  trust_conferir_i "$@" && exec 8>&- 9<&- || rc=$?\n'; }
 m252() { mut lib/verify.sh $'  exec 8>&- 9<&-\n  return "$rc"' $'  exec 8>&- 9<&-\n  return 0'; }
 m254() { mut lib/segleitura.sh $'  if [[ ${INSTALADOR_TESTE-} == 1 && -n ${ref-} ]]; then' $'  if [[ -n ${ref-} ]]; then'; }
-m255() { mut lib/segleitura.sh $'if [[ ${INSTALADOR_TESTE-} == 1 && -n ${INSTALADOR_FERRAMENTAS-} && ${INSTALADOR_FERRAMENTAS-} == /* ]]; then' $'if [[ -n ${INSTALADOR_FERRAMENTAS-} && ${INSTALADOR_FERRAMENTAS-} == /* ]]; then'; }
+m255() { mut lib/segleitura.sh $'if [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_FERRAMENTAS-} && ${INSTALADOR_FERRAMENTAS-} == /* ]]; then' $'if [[ -n ${INSTALADOR_FERRAMENTAS-} && ${INSTALADOR_FERRAMENTAS-} == /* ]]; then'; }
 m259() { mut lib/segvalores.sh $'[[ ${#v} -ge $piso ]]' $'true'; }
 m260() { mut lib/segvalores.sh $'seg_mail_credencial_ok() { [[ ${1-} =~ ^[A-Za-z0-9+/=._-]{1,200}$ ]] && ! seg_placeholder "${1-}"; }' $'seg_mail_credencial_ok() { [[ ${1-} =~ ^[A-Za-z0-9+/=._-]{1,200}$ ]]; }'; }
 m261() { mut lib/segleitura.sh $'    [[ -z ${alvo[$chave]+x} ]] || { erro "$(basename -- "$f"): $chave: chave repetida"; return 2; }\n' $'    :\n'; }

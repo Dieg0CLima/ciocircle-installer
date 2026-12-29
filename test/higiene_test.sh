@@ -77,7 +77,7 @@ ARROBAS="$(grep -rH '@' lib bin README.md releases .gitignore | grep -Fvx -f "$A
 assert_eq "" "$ARROBAS" "arrobas fora de @digest/@ do bash"
 assert_eq "" "$(grep -rnE '[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}' lib bin README.md releases | tr '\n' ';')" "nenhum e-mail em codigo/docs de producao"
 # hex >= 32 so nas constantes conhecidas (digest tem prefixo sha256:, cosign image conhecida)
-HEX="$(grep -rnoE '[0-9a-f]{32,}' lib bin README.md releases tlds-reservados.txt | grep -Ev 'b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31' | tr '\n' ';')"
+HEX="$(grep -rnoE '[0-9a-f]{32,}' lib bin README.md releases tlds-reservados.txt | grep -Ev ':(b03690aa52bfe94054187142fba24dc54137650682810633901767d8a3e15b31|c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d|0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef)$' | tr '\n' ';')"
 assert_eq "" "$HEX" "hex longo so a imagem do cosign por digest"
 # modos no indice/arvore
 for f in install.sh bin/verificar-release bin/ultima-versao test/run.sh test/stubs/docker test/stubs/cosign test/*_test.sh; do assert_eq 1 "$([[ -x $f ]] && echo 1 || echo 0)" "$f executavel"; done

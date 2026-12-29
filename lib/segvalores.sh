@@ -64,8 +64,48 @@ seg_mail_dominios_ok() {
   [[ ${#l[@]} -ge 1 && ${#l[@]} -le 3 ]] || return 1
   for x in "${l[@]}"; do x="${x#"${x%%[![:space:]]*}"}"; x="${x%"${x##*[![:space:]]}"}"; [[ ${x,,} == ciocircle.com.br ]] || return 1; done
 }
+# ---- SUPER_ADMIN_EMAILS: MESMA regra de Superadmin::EmailList da API (app/services/superadmin/email_list.rb, main 75b5ddd3dc9a; paridade provada no repo da API
+# com o arquivo de vetores test/fixtures/superadmin-emails-casos.tsv, I-1 da Vigia). Dominio de placeholder: comparacao por ROTULOS (igual ao padrao OU subdominio dele).
+# O hml roda com RAILS_ENV=production: a API recusa placeholder la, entao o instalador recusa SEMPRE. Nunca imprime valor.
+SEG_SA_MIN=2
+SEG_SA_MAX=3
+SEG_SA_DOMINIOS=(example.com example.net example.org exemplo.com.br corp.dev)
+SEG_SA_TLDS=(test example invalid localhost local)
+seg_sa_dominio_placeholder() { # DOMINIO(minusculo) : 0 se placeholder
+  local d=${1-} t p x
+  d=${d%.}
+  t=${d##*.}
+  for x in "${SEG_SA_TLDS[@]}"; do [[ $t != "$x" ]] || return 0; done
+  for p in "${SEG_SA_DOMINIOS[@]}"; do [[ $d == "$p" || $d == *".$p" ]] && return 0; done
+  return 1
+}
+seg_superadmin_ok() { # VALOR : 0 se a lista passa em TODAS as regras da API
+  local LC_ALL=C raw=${1-} p e i j n d x at=$'\x40'   # a arroba vem de \x40: a higiene nao admite arroba literal em lib/
+  local -a l=() v=()
+  [[ -n ${raw//[, $'\t\r\n']/} ]] || return 1                       # ausente, vazia ou so virgulas
+  [[ $raw != *[!$'\t\n\r'\ -~]* ]] || return 1                          # nao-ASCII (ou controle fora de espaco/tab/CR/LF)
+  IFS=, read -ra l <<<"$raw,x"; unset 'l[-1]'                          # split que PRESERVA elementos vazios do fim
+  for p in "${l[@]}"; do
+    p="${p#"${p%%[![:space:]]*}"}"; p="${p%"${p##*[![:space:]]}"}"
+    [[ -n $p ]] || return 1                                            # elemento vazio (virgula sobrando)
+    [[ $p != *+* ]] || return 1                                        # +tag
+    e=${p,,}
+    (( ${#e} <= 254 )) || return 1
+    [[ $e =~ ^[a-z0-9._%-]+${at}[a-z0-9-]+(\.[a-z0-9-]+)*$ ]] || return 1   # formato estrito (sem espaco interno, uma unica arroba)
+    v+=("$e")
+  done
+  n=${#v[@]}
+  for ((i = 0; i < n; i++)); do for ((j = i + 1; j < n; j++)); do [[ ${v[i]} != "${v[j]}" ]] || return 1; done; done   # duplicado apos normalizar
+  (( n >= SEG_SA_MIN )) || return 1
+  (( n <= SEG_SA_MAX )) || return 1
+  for e in "${v[@]}"; do d=${e##*"$at"}; ! seg_sa_dominio_placeholder "$d" || return 1; done
+  return 0
+}
+# modo de e-mail (D180, E-M1): lista FECHADA; qualquer outro valor (ou vazio) e invalido
+seg_email_modo_valido() { [[ ${1-} == mailpit || ${1-} == real ]]; }
 seg_mail_url_ok() { [[ ${1-} =~ ^https://[A-Za-z0-9.-]+/?$ ]]; }
 
+# shellcheck disable=SC2178,SC2128  # "v" aqui e texto; em outras funcoes e array (mesmo nome, escopo local)
 seg_valor_ok() {
   local t=$1 piso=$2 v=$3 senha=${4-}
   case $t in
@@ -77,6 +117,7 @@ seg_valor_ok() {
     op|opx) [[ $v =~ ^[A-Za-z0-9+/=._-]+$ ]] && ! seg_placeholder "$v" && [[ ${#v} -ge $piso ]] ;;
     opmail) [[ $v =~ ^([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|[A-Za-z0-9._-]+( [A-Za-z0-9._-]+)* <[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+>)$ ]] && ! seg_placeholder "$v" ;;
     opemails) [[ $v =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+(,[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+)*$ ]] && ! seg_placeholder "$v" ;;
+    superadmin) seg_superadmin_ok "$v" ;;
     opkeys) [[ -z $v || $v =~ ^[a-z0-9][a-z0-9-]{0,15}:[A-Za-z0-9_+/=-]+(,[a-z0-9][a-z0-9-]{0,15}:[A-Za-z0-9_+/=-]+)*$ ]] ;;
     opdomains) [[ $v =~ ^[a-z0-9.-]+(,[a-z0-9.-]+)*$ ]] && ! seg_placeholder "$v" ;;
     *) return 1 ;;

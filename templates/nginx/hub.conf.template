@@ -1,0 +1,131 @@
+# Proxy da homologação. Copia do deploy/homologacao/nginx/hub.conf.template da API (main 528aa25; sha256 do original d11f357855e5...) + as linhas '#HML ' abaixo (RENDER por
+# perfil, lib/render.sh: em hml o prefixo sai e a linha vale; em prod a linha e REMOVIDA). Template do nginx sem
+# privilégio: o entrypoint troca SÓ ${HUB_HOST} (NGINX_ENVSUBST_FILTER) e grava em /etc/nginx/conf.d (tmpfs). Está no contexto `http`.
+
+server_tokens off;
+
+# O log de acesso NÃO tem query string ($uri, nunca $request_uri nem $args), Referer, Authorization nem Cookie.
+log_format hub_noquery '$remote_addr [$time_iso8601] "$request_method $uri $server_protocol" $status $body_bytes_sent $request_time';
+
+# Cliente lento e cabeçalho grande não seguram o puma (o nginx lê tudo antes de repassar).
+client_header_timeout 10s;
+client_body_timeout 30s;
+send_timeout 30s;
+reset_timedout_connection on;
+large_client_header_buffers 4 16k;
+client_max_body_size 1m; # pequeno em tudo; 96 MB SÓ nas rotas de upload
+
+# Primeira camada por IP (o rack-attack da API continua). Os 429 do proxy têm corpo do nginx, não JSON da API.
+limit_conn_zone $binary_remote_addr zone=perip:10m;
+# Zona SEPARADA para os chunks estáticos do web (/_nuxt/): uma tela com muitos chunks (HTTP/2) não gasta o contador `perip` da API e das páginas.
+limit_conn_zone $binary_remote_addr zone=staticperip:10m;
+limit_req_zone $binary_remote_addr zone=pubfiles:10m rate=120r/m; # o files/ip da API (120/min)
+limit_req_zone $binary_remote_addr zone=pubpage:10m rate=60r/m;   # borda: o visitante da página pública (60/min)
+limit_conn_status 429;
+limit_req_status 429;
+
+upstream hub_api { server api:3000; keepalive 16; }
+upstream hub_web { server web:3000; keepalive 16; }
+
+# :80 só serve o desafio ACME e redireciona para https.
+server {
+  listen 8080 default_server;
+  server_name _;
+  keepalive_timeout 30s; # o nginx.conf da imagem já define 65s no `http`; aqui vale o curto
+  access_log /dev/stdout hub_noquery;
+  error_log /dev/stderr crit; # mensagens de erro do nginx repetem a linha do pedido COM a query; só o crítico
+  #HML add_header X-Robots-Tag "noindex, nofollow" always;
+  location ^~ /.well-known/acme-challenge/ { root /var/www/acme; }
+  location / { return 308 https://${HUB_HOST}$request_uri; }
+}
+
+# Host desconhecido no :443: recusa o handshake (nada de servir o Hub para outro nome).
+server {
+  listen 8443 ssl default_server;
+  ssl_reject_handshake on;
+}
+
+server {
+  listen 8443 ssl;
+  http2 on;
+  server_name ${HUB_HOST};
+
+  # TLS: certificado do ACME com o nome FIXO `hub` (certbot --cert-name hub); só TLS 1.2 e 1.3, cifras "intermediate" da Mozilla.
+  ssl_certificate /etc/letsencrypt/live/hub/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/hub/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+  ssl_prefer_server_ciphers off;
+  ssl_session_cache shared:hubssl:10m;
+  ssl_session_timeout 1d;
+  ssl_session_tickets off;
+  # HSTS de 1 ano SEM preload e SEM includeSubDomains (domínio compartilhado; mudar é decisão do dono do domínio).
+  add_header Strict-Transport-Security "max-age=31536000" always;
+
+  keepalive_timeout 30s;
+  access_log /dev/stdout hub_noquery;
+  error_log /dev/stderr crit;
+  limit_conn perip 30;
+  # Homologacao NAO e indexada: o cabecalho vale em TODA resposta (200, 404, 429, 5xx, estaticos), por isso `always` no nivel do server. Nenhum location define add_header
+  # proprio (um location que defina UM add_header perde este e o HSTS).
+  #HML add_header X-Robots-Tag "noindex, nofollow" always;
+  #HML location = /robots.txt { default_type text/plain; return 200 "User-agent: *\nDisallow: /\n"; }
+
+  # O proxy SOBRESCREVE os cabeçalhos de encaminhamento (nunca acrescenta ao valor do cliente); o TRUSTED_PROXIES da API é só este IP.
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Forwarded-Host $host;
+  proxy_set_header X-Forwarded-Port 443;
+  proxy_set_header Forwarded "";
+  # O segredo do SSR só existe na rede interna (Nuxt -> API direto); de fora, o cabeçalho é DESCARTADO aqui.
+  proxy_set_header X-Hub-SSR-Token "";
+  # O IP do visitante para o balde do SSR só pode vir do Nuxt (que o tira do X-Real-IP acima); de fora, DESCARTADO aqui.
+  # ATENÇÃO: vale porque NENHUM location define proxy_set_header próprio; um location que defina UM proxy_set_header perde TODOS estes
+  # (o nginx não herda a lista em parte) e teria de repetir as duas linhas de descarte.
+  proxy_set_header X-Hub-Visitor-IP "";
+  proxy_request_buffering on;
+  proxy_buffering on;
+  proxy_connect_timeout 5s;
+  proxy_send_timeout 60s;
+  proxy_read_timeout 60s;
+  proxy_hide_header X-Powered-By;
+  proxy_hide_header X-Runtime;
+  # UMA fonte de HSTS = este nginx (add_header acima). O da aplicação (force_ssl do Rails) é escondido para não duplicar o cabeçalho com valor diferente.
+  proxy_hide_header Strict-Transport-Security;
+
+  # 96 MB SÓ nas rotas de upload da API (a regex abaixo lista quais). O corpo vai para /tmp antes do puma.
+  location ~ ^/api/v1/admin/((events|journeys|gallery_photos)(/[^/]+(/(banner|logo))?)?|galleries/[^/]+/gallery_photos)$ {
+    client_max_body_size 96m;
+    client_body_timeout 60s;
+    proxy_pass http://hub_api;
+  }
+  location ^~ /api/v1/public/files/ {
+    limit_req zone=pubfiles burst=20 nodelay;
+    proxy_pass http://hub_api;
+  }
+  location /api/ { proxy_pass http://hub_api; } # prefixo SEM ^~: senão o nginx não testa a regex de upload acima e o 96 MB vira 413
+  location = /up { proxy_pass http://hub_api; }
+
+  # Os chunks do web têm o PRÓPRIO contador (staticperip, teto 200 = freio contra abuso); o `limit_conn perip 30` do server continua em tudo que é dinâmico.
+  # Sem limit_req, sem regex genérica de estáticos, e SEM proxy_set_header/add_header/proxy_hide_header aqui (perderia os descartes de X-Hub-SSR-Token e X-Hub-Visitor-IP e o HSTS único do server).
+  location ^~ /_nuxt/ {
+    limit_conn staticperip 200;
+    proxy_pass http://hub_web;
+  }
+
+  location ^~ /hub/publico/ {
+    limit_req zone=pubpage burst=10 nodelay;
+    proxy_pass http://hub_web;
+  }
+  # O prefixo da área logada. A zona `pubpage` é COMPARTILHADA com o /hub/publico/ (o limite por IP vale para os DOIS juntos; não dobra o orçamento do visitante).
+  # NENHUM `location` define proxy_set_header (senão perde os descartes de X-Hub-SSR-Token e X-Hub-Visitor-IP do nível do server).
+  location ^~ /painel/publico/ {
+    limit_req zone=pubpage burst=10 nodelay;
+    proxy_pass http://hub_web;
+  }
+  location / { proxy_pass http://hub_web; }
+}

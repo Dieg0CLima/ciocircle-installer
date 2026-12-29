@@ -67,6 +67,9 @@ seg_conteudo() {
     if ! { [[ $T_ARQ == "$1" ]] && seg_gerada "$T_TIPO"; }; then continue; fi
     out+="$T_CHAVE=${SEG_NOVO["$T_ARQ|$T_CHAVE"]}"$'\n'
   done
+  # hml: o e-mail de homologacao vai para o Mailpit (sandbox); as 2 linhas sao GERADAS aqui, nunca ligadas/desligadas por sed. prod NAO as tem.
+  # So no modo de e-mail MAILPIT (D180): no modo real o instalador NUNCA escreve MAIL_SANDBOX_* (e o seg_operador recusa, por NOME, se existirem preenchidas).
+  if [[ $1 == api.env && $SEG_PERFIL == hml && ${SEG_EMAIL_MODO-} == mailpit ]]; then out+="MAIL_SANDBOX_SMTP_HOST=mailpit"$'\n'"MAIL_SANDBOX_SMTP_PORT=1025"$'\n'; fi
   printf '%s' "$out"
 }
 
@@ -143,6 +146,50 @@ seg_escrever_todos() {
   for a in "${SEG_ARQUIVOS[@]}"; do printf 'criado: %s\n' "$a"; done
 }
 
+# ---- modo de e-mail: lado que ESCREVE (a leitura e o par ficam em lib/segleitura.sh, que e so leitura) ----
+# seg_email_gravar MODO : temporario 0600 no mesmo diretorio (umask 077) + mv atomico; nunca segue link (o destino link ja foi recusado na leitura)
+seg_email_gravar() {
+  local tmp
+  tmp="$(umask 077; mktemp "$SEG_DIR/.$SEG_EMAIL_ARQ.XXXXXX")" || { erro 'email: nao consegui criar o temporario do estado do modo'; return 1; }
+  if printf '# modo de e-mail do instalador (D180); so a palavra do modo, nunca segredo\nEMAIL_MODO=%s\n' "$1" >"$tmp" && chmod 600 "$tmp" && sync "$tmp" 2>/dev/null && mv -T -- "$tmp" "$SEG_DIR/$SEG_EMAIL_ARQ"; then
+    return 0
+  fi
+  rm -f -- "$tmp"; erro 'email: nao consegui gravar o estado do modo'; return 1
+}
+# seg_email_confirmar : mailpit->real exige confirmacao DIGITADA (E-M3). Terminal real; em teste (INSTALADOR_TESTE=1, uid != 0) um arquivo-gancho faz o papel do terminal.
+seg_email_confirmar() {
+  local c=''
+  printf '%s\n' 'ATENCAO: o modo de e-mail REAL faz sair e-mail DE VERDADE (ZeptoMail). Use SO dado FICTICIO (Decisao 92). A senha SMTP entra so pelo editor de texto, nunca por argumento.' >&2
+  printf '%s' 'Digite EMAIL REAL para confirmar (qualquer outra coisa cancela): ' >&2
+  if [[ ${INSTALADOR_TESTE-} == 1 && $UID != 0 && -n ${INSTALADOR_EMAIL_ENTRADA-} ]]; then IFS= read -r c <"$INSTALADOR_EMAIL_ENTRADA" || c=''; else { IFS= read -r c </dev/tty; } 2>/dev/null || c=''; fi
+  printf '\n' >&2
+  [[ $c == 'EMAIL REAL' ]] || { erro 'email: troca para o modo real NAO confirmada: nada foi alterado'; return 1; }
+}
+# seg_email_resolver : define SEG_EMAIL_MODO (hml: flag > gravado > mailpit; prod: vazio) e grava o estado quando muda ou e escolhido por flag.
+seg_email_resolver() {
+  local base
+  SEG_EMAIL_MODO=''; SEG_EMAIL_PERSISTIR=''
+  if [[ $SEG_PERFIL == prod ]]; then
+    [[ -z $SEG_EMAIL_FLAG ]] || { erro 'email: --email nao existe em producao (o envio de e-mail fica DESLIGADO na producao; so uma decisao do PO muda isso)'; return 1; }
+    return 0
+  fi
+  seg_email_ler_estado || return 1
+  base=${SEG_EMAIL_GRAVADO:-mailpit}
+  SEG_EMAIL_MODO=${SEG_EMAIL_FLAG:-$base}
+  [[ -n $SEG_EMAIL_FLAG ]] || return 0
+  if [[ $SEG_EMAIL_FLAG == real && $base != real ]]; then seg_email_confirmar || return 1; fi
+  # A2 v1.1 (Ancora/Balanca S2): NADA e gravado aqui; o estado so e gravado por seg_email_persistir, DEPOIS das checagens do conjunto (mistura/cruzado), para que
+  # "nada foi alterado" seja verdade quando o conjunto recusa.
+  [[ $SEG_EMAIL_FLAG == "$SEG_EMAIL_GRAVADO" ]] || SEG_EMAIL_PERSISTIR=$SEG_EMAIL_FLAG
+  return 0
+}
+# seg_email_persistir : grava o modo escolhido por --email (se mudou) e avisa da troca.
+seg_email_persistir() {
+  [[ -n ${SEG_EMAIL_PERSISTIR-} ]] || return 0
+  [[ -z $SEG_EMAIL_GRAVADO ]] || printf 'AVISO  modo de e-mail trocado de %s para %s (por --email explicito)\n' "$SEG_EMAIL_GRAVADO" "$SEG_EMAIL_PERSISTIR"
+  seg_email_gravar "$SEG_EMAIL_PERSISTIR" || return 1
+  SEG_EMAIL_PERSISTIR=''
+}
 seg_faltantes() { # ARQ : NOMES das chaves geradas que faltam (so nomes)
   local linha out=
   local -A V=()
@@ -173,6 +220,7 @@ servidor_segredos() {
     return 1
   fi
   raiz="$(raiz_do_instalador)"
+  seg_email_resolver || return 1
   seg_estado_conjunto
   seg_classe_conjunto
   case $SEG_CLASSE in
@@ -184,10 +232,12 @@ servidor_segredos() {
       return 1 ;;
     completo)
       seg_cruzado || return 1
+      seg_email_persistir || return 1
       printf 'conjunto de segredos ja completo e coerente: nada a fazer\n' ;;
     ausente)
       seg_gerar_valores || return 1
-      seg_escrever_todos || return 1 ;;
+      seg_escrever_todos || return 1
+      seg_email_persistir || return 1 ;;
   esac
   SEG_PENDENTES=()
   seg_operador "$raiz" || rc=1
