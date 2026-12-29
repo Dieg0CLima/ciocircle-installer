@@ -70,6 +70,8 @@ seg_conteudo() {
   # hml: o e-mail de homologacao vai para o Mailpit (sandbox); as 2 linhas sao GERADAS aqui, nunca ligadas/desligadas por sed. prod NAO as tem.
   # So no modo de e-mail MAILPIT (D180): no modo real o instalador NUNCA escreve MAIL_SANDBOX_* (e o seg_operador recusa, por NOME, se existirem preenchidas).
   if [[ $1 == api.env && $SEG_PERFIL == hml && ${SEG_EMAIL_MODO-} == mailpit ]]; then out+="MAIL_SANDBOX_SMTP_HOST=mailpit"$'\n'"MAIL_SANDBOX_SMTP_PORT=1025"$'\n'; fi
+  # D200: tetos diarios por IP da hml (3 no Participe, 10 no codigo), gravados SO ao CRIAR o api.env (nunca sobrescreve valor do operador); prod NAO os tem (padrao da API, 20 e 100)
+  if [[ $1 == api.env && $SEG_PERFIL == hml ]]; then out+="MAIL_TRIGGER_DAILY_PARTICIPE_PER_IP=3"$'\n'"MAIL_TRIGGER_DAILY_CODE_PER_IP=10"$'\n'; fi
   printf '%s' "$out"
 }
 

@@ -5,6 +5,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 # shellcheck source=lib/segvalores.sh
 source "$(dirname "${BASH_SOURCE[0]}")/segvalores.sh"
+# shellcheck source=lib/segaberto.sh
+source "$(dirname "${BASH_SOURCE[0]}")/segaberto.sh"
 # shellcheck source=lib/input.sh
 source "$(dirname "${BASH_SOURCE[0]}")/input.sh"
 
@@ -279,6 +281,7 @@ seg_operador() {
   seg_ler "$SEG_DIR/api.env" A || return 1
   seg_prod_sem_envio_real "$SEG_DIR/api.env" || rc=1
   seg_email_par A || rc=1
+  seg_aberto A || rc=1
   for linha in "${SEG_TABELA[@]}"; do
     seg_campos "$linha"
     if ! { [[ $T_ARQ == api.env ]] && ! seg_gerada "$T_TIPO"; }; then continue; fi
@@ -297,7 +300,7 @@ seg_operador() {
     seg_mail_porta_ok "${A[MAIL_REAL_SMTP_PORT]-}" || { erro 'INVALIDA: api.env: MAIL_REAL_SMTP_PORT (587 ou 465)'; rc=1; }
     seg_mail_credencial_ok "${A[MAIL_REAL_SMTP_USERNAME]-}" || { erro 'FALTA: api.env: MAIL_REAL_SMTP_USERNAME'; rc=1; }
     seg_mail_senha_ok "${A[MAIL_REAL_SMTP_PASSWORD]-}" || { erro 'FALTA: api.env: MAIL_REAL_SMTP_PASSWORD (obrigatoria, piso de tamanho, escreva com editor de texto; so A-Za-z0-9 + / = . _ -)'; rc=1; }
-    seg_mail_endereco_ok "${A[MAIL_REAL_FROM]-}" || { erro 'FALTA: api.env: MAIL_REAL_FROM (um endereco do dominio permitido, em minusculas)'; rc=1; }
+    seg_ab_from_ok "${A[MAIL_REAL_FROM]-}" || { erro 'FALTA: api.env: MAIL_REAL_FROM (um endereco do dominio permitido, em minusculas; na homologacao tambem o subdominio hml)'; rc=1; }
     seg_mail_enderecos_ok "${A[MAIL_REAL_RECIPIENT_ADDRESSES]-}" || { erro 'FALTA: api.env: MAIL_REAL_RECIPIENT_ADDRESSES (1 a 10 enderecos exatos e distintos do dominio permitido)'; rc=1; }
     seg_mail_cap_ok "${A[MAIL_REAL_DAILY_CAP]-}" || { erro 'INVALIDA: api.env: MAIL_REAL_DAILY_CAP (1 a 200)'; rc=1; }
     seg_mail_dominios_ok "${A[INVITATION_RECIPIENT_DOMAINS]-}" || { erro 'INVALIDA: api.env: INVITATION_RECIPIENT_DOMAINS (com o envio real: ate 3 dominios e todos do dominio permitido)'; rc=1; }

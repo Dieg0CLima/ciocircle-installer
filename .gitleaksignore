@@ -1,0 +1,3 @@
+# falso positivo (fixture ficticia de teste) no commit publicado 50b4db8e (A2 v1.7); nenhum segredo real
+50b4db8e63431d601950c32acef5686bbc64ecdc:test/segredos_superadmin_test.sh:generic-api-key:58
+50b4db8e63431d601950c32acef5686bbc64ecdc:test/segredos_superadmin_test.sh:generic-api-key:72

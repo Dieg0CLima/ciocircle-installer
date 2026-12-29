@@ -55,7 +55,7 @@ assert_eq 0 "$(grep -c 'MAIL_SANDBOX' "$SD/api.env")" "prod: nenhuma linha MAIL_
 # bloco MAIL_REAL escrito a mao no modo mailpit (o padrao do hml) e recusado por NOME; o caminho do envio real e o --email real da secao (5)
 limpa; seg --perfil hml; opera 'adm1@ciocircle.com.br,adm2@ciocircle.com.br'
 printf '%s\n' MAIL_REAL_DELIVERY=homologacao HUB_AMBIENTE=homologacao MAIL_REAL_SMTP_HOST=smtp.zeptomail.com MAIL_REAL_SMTP_PORT=587 MAIL_REAL_SMTP_USERNAME=usuario-ficticio \
-  MAIL_REAL_SMTP_PASSWORD=SENHA-FICTICIA-NAO-USAR-0000 MAIL_REAL_FROM=hml@ciocircle.com.br MAIL_REAL_RECIPIENT_ADDRESSES=po@ciocircle.com.br APP_PUBLIC_URL=https://hml.exemplo.test >>"$SD/api.env"
+  MAIL_REAL_SMTP_PASSWORD=SENHA-FICTICIA-NAO-USAR-0000 MAIL_REAL_FROM=hml@ciocircle.com.br MAIL_REAL_RECIPIENT_ADDRESSES=po@ciocircle.com.br APP_PUBLIC_URL=https://hml.exemplo.test >>"$SD/api.env"  # gitleaks:allow (fixture ficticia)
 seg --perfil hml; assert_rc_diferente_de_zero "bloco MAIL_REAL com o modo mailpit (padrao): recusado"; assert_contem "$RUN_OUT" 'MAIL_REAL_DELIVERY' "diz QUAL nome sobra (D180: o modo manda, nao o conteudo)"
 
 # ---- (4) os 5 segredos de dominio e os demais sao todos DIFERENTES entre si (api.env gerado) ----
@@ -69,7 +69,7 @@ segc() { run env "${TE[@]}" "INSTALADOR_EMAIL_ENTRADA=$ENT" bash "$RAIZ/install.
 modo() { grep -c -x -- "EMAIL_MODO=$1" "$SD/email.modo" 2>/dev/null; true; }
 sandbox() { grep -c '^MAIL_SANDBOX_' "$SD/api.env" 2>/dev/null; true; }
 bloco_real() { printf '%s\n' MAIL_REAL_DELIVERY=homologacao HUB_AMBIENTE=homologacao MAIL_REAL_SMTP_HOST=smtp.zeptomail.com MAIL_REAL_SMTP_PORT=587 MAIL_REAL_SMTP_USERNAME=usuario-ficticio \
-  MAIL_REAL_SMTP_PASSWORD=SENHA-FICTICIA-NAO-USAR-0000 MAIL_REAL_FROM=hml@ciocircle.com.br MAIL_REAL_RECIPIENT_ADDRESSES=po@ciocircle.com.br APP_PUBLIC_URL=https://hml.exemplo.test >>"$SD/api.env"; }
+  MAIL_REAL_SMTP_PASSWORD=SENHA-FICTICIA-NAO-USAR-0000 MAIL_REAL_FROM=hml@ciocircle.com.br MAIL_REAL_RECIPIENT_ADDRESSES=po@ciocircle.com.br APP_PUBLIC_URL=https://hml.exemplo.test >>"$SD/api.env"; }  # gitleaks:allow (fixture ficticia)
 printf 'EMAIL REAL\n' >"$ENT"
 limpa; seg; assert_rc 0 "padrao hml"; assert_eq 0 "$([[ -e $SD/email.modo ]] && echo 1 || echo 0)" "sem flag e sem estado: nada e gravado (padrao do perfil, mailpit)"; assert_eq 2 "$(sandbox)" "padrao: 2 linhas MAIL_SANDBOX"
 limpa; segc --email mailpit; assert_rc 0 "--email mailpit"; assert_eq 1 "$(modo mailpit)" "estado gravado: mailpit"; assert_eq 600 "$(stat -c %a "$SD/email.modo")" "estado 0600"; assert_eq 2 "$(sandbox)" "mailpit escreve as 2 linhas"
